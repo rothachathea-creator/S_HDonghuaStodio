@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+@theme {
+  --font-khmer: "Kantumruy Pro", "Noto Sans Khmer", "Khmer OS Siemreap", system-ui, sans-serif;
+  --color-cinema-bg: #121212;
+  --color-cinema-surface: #1b1b1b;
+  --color-cinema-elevated: #222222;
+  --color-cinema-border: #2c2c2c;
+  --color-cinema-gold: #f5b400;
+  --color-cinema-gold-hover: #ffc31f;
+}
+
+@layer base {
+  html {
+    background-color: #121212;
+    color: #f5f5f5;
+    font-family: var(--font-khmer);
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: #121212;
+    color: #f5f5f5;
+    overflow-x: hidden;
+  }
+}
+
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
