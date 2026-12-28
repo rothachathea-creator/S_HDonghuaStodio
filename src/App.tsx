@@ -30,6 +30,8 @@ import { MovieDetailSheet } from './components/MovieDetailSheet';
 import { PosterImage } from './components/PosterImage';
 import { SettingsPage } from './components/SettingsPage';
 import { SubscriptionModal } from './components/SubscriptionModal';
+import { ContinueWatchingShelf } from './components/ContinueWatchingShelf';
+import { getWatchHistory, type WatchHistoryItem } from './utils/watchHistory';
 
 type FilterTab = 'all' | 'free' | 'vip' | 'saved';
 type NavTab = 'home' | 'vip' | 'saved' | 'settings';
@@ -195,6 +197,25 @@ export default function App() {
     'vip_subscription' | 'single_movie' | null
   >(null);
 
+  const [watchHistory, setWatchHistory] = useState<WatchHistoryItem[]>(() =>
+    getWatchHistory()
+  );
+  const [resumeEpisodeId, setResumeEpisodeId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleHistoryUpdate = (e: Event) => {
+      const customEvent = e as CustomEvent<WatchHistoryItem[]>;
+      if (customEvent.detail && Array.isArray(customEvent.detail)) {
+        setWatchHistory(customEvent.detail);
+      } else {
+        setWatchHistory(getWatchHistory());
+      }
+    };
+    window.addEventListener('watch_history_updated', handleHistoryUpdate);
+    return () =>
+      window.removeEventListener('watch_history_updated', handleHistoryUpdate);
+  }, []);
+
   const [userProfile, setUserProfile] = useState<UserProfile | null>(() => {
     try {
       const raw =
@@ -352,7 +373,24 @@ export default function App() {
 
   const handleOpenMovie = (movie: Movie) => {
     triggerHaptic('light');
+    setResumeEpisodeId(null);
     setSelectedMovie(movie);
+  };
+
+  const handleResumeFromHistory = (item: WatchHistoryItem) => {
+    triggerHaptic('light');
+    const targetMovie = movies.find(
+      (m) => String(m.id) === String(item.movieId)
+    );
+    if (targetMovie) {
+      setActiveNavTab('home');
+      setActiveFilter('all');
+      setResumeEpisodeId(item.episodeId);
+      setSelectedMovie(targetMovie);
+    } else {
+      setNoticeTone('info');
+      setNotice(`កំពុងស្វែងរកភាពយន្ត "${item.movieTitle}"...`);
+    }
   };
 
   const handleOpenSubscription = (
@@ -556,6 +594,7 @@ export default function App() {
               setActiveFilter('all');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            onResumeMovie={handleResumeFromHistory}
           />
         ) : (
           /* HOME & CATALOG VIEW */
@@ -733,6 +772,15 @@ export default function App() {
                       </div>
                     </div>
                   </section>
+                )}
+
+                {/* Continue Watching Shelf (បន្តទស្សនា) */}
+                {activeFilter === 'all' && !searchQuery.trim() && watchHistory.length > 0 && (
+                  <ContinueWatchingShelf
+                    items={watchHistory}
+                    onResume={handleResumeFromHistory}
+                    onClear={() => setWatchHistory([])}
+                  />
                 )}
 
                 {/* Toolbar: Filters & Search */}
@@ -964,7 +1012,11 @@ export default function App() {
         isSending={isSendingEpisode}
         userProfile={userProfile}
         purchasedMovieIds={purchasedMovieIds}
-        onClose={() => setSelectedMovie(null)}
+        initialEpisodeId={resumeEpisodeId}
+        onClose={() => {
+          setSelectedMovie(null);
+          setResumeEpisodeId(null);
+        }}
         onToggleSave={handleToggleSave}
         onPlayEpisode={(movie, episode) => void handlePlayEpisode(movie, episode)}
         onOpenSubscription={handleOpenSubscription}

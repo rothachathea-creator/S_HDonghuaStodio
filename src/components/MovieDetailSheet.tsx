@@ -12,6 +12,7 @@ interface MovieDetailSheetProps {
   isSending?: boolean;
   userProfile?: UserProfile | null;
   purchasedMovieIds?: string[];
+  initialEpisodeId?: string | null;
   onClose: () => void;
   onToggleSave: (movieId: string) => void;
   onPlayEpisode: (movie: Movie, episode: Episode) => void;
@@ -24,6 +25,7 @@ export function MovieDetailSheet({
   isSending = false,
   userProfile = null,
   purchasedMovieIds = [],
+  initialEpisodeId = null,
   onClose,
   onToggleSave,
   onPlayEpisode,
@@ -33,9 +35,25 @@ export function MovieDetailSheet({
   const [playingEpisode, setPlayingEpisode] = useState<Episode | null>(null);
 
   useEffect(() => {
-    setSelectedEpisodeId(movie?.episodes[0]?.id ?? null);
-    setPlayingEpisode(null);
-  }, [movie?.id]);
+    if (!movie) {
+      setSelectedEpisodeId(null);
+      setPlayingEpisode(null);
+      return;
+    }
+
+    const targetEp = initialEpisodeId
+      ? movie.episodes.find((ep) => String(ep.id) === String(initialEpisodeId))
+      : null;
+    const epToSelect = targetEp || movie.episodes[0] || null;
+
+    setSelectedEpisodeId(epToSelect?.id ?? null);
+
+    if (targetEp && targetEp.video_url) {
+      setPlayingEpisode(targetEp);
+    } else {
+      setPlayingEpisode(null);
+    }
+  }, [movie, initialEpisodeId]);
 
   useEffect(() => {
     if (!movie) return;

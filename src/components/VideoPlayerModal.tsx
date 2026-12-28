@@ -1,7 +1,12 @@
-import { useEffect, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Crown, Lock, Play, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Clock, Crown, Lock, Play, X } from 'lucide-react';
 import type { Episode, Movie } from '../data/movies';
 import { checkEpisodeAccess, type UserProfile } from '../utils/vipAccess';
+import {
+  formatDuration,
+  getMovieWatchProgress,
+  saveWatchProgress,
+} from '../utils/watchHistory';
 import { triggerHaptic } from '../types/telegram';
 
 interface VideoPlayerModalProps {
@@ -75,9 +80,13 @@ export function isHlsUrl(url: string | null | undefined): boolean {
 /**
  * Resolves embed URLs for Bunny Stream, YouTube, and other web iframes.
  */
-export function resolveEmbedUrl(rawUrl: string | null | undefined): string {
+export function resolveEmbedUrl(
+  rawUrl: string | null | undefined,
+  startTimeSeconds?: number
+): string {
   if (!rawUrl) return '';
   const url = extractIframeSrc(rawUrl);
+  const startSec = Math.floor(startTimeSeconds || 0);
 
   // 1. YouTube URLs
   try {
@@ -92,6 +101,8 @@ export function resolveEmbedUrl(rawUrl: string | null | undefined): string {
         if (t) {
           const start = parseInt(t, 10);
           if (!Number.isNaN(start)) embed += `&start=${start}`;
+        } else if (startSec > 5) {
+          embed += `&start=${startSec}`;
         }
         return embed;
       }
@@ -101,15 +112,21 @@ export function resolveEmbedUrl(rawUrl: string | null | undefined): string {
     if (parsed.hostname.includes('youtube.com')) {
       // /embed/VIDEO_ID
       if (parsed.pathname.startsWith('/embed/')) {
-        return url.includes('autoplay=')
+        let embed = url.includes('autoplay=')
           ? url
           : `${url}${url.includes('?') ? '&' : '?'}autoplay=1`;
+        if (!embed.includes('start=') && startSec > 5) {
+          embed += `&start=${startSec}`;
+        }
+        return embed;
       }
 
       // /shorts/VIDEO_ID
       if (parsed.pathname.startsWith('/shorts/')) {
         const videoId = parsed.pathname.replace('/shorts/', '');
-        return `https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0`;
+        let embed = `https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0`;
+        if (startSec > 5) embed += `&start=${startSec}`;
+        return embed;
       }
 
       // /watch?v=VIDEO_ID
@@ -120,6 +137,8 @@ export function resolveEmbedUrl(rawUrl: string | null | undefined): string {
         if (t) {
           const start = parseInt(t, 10);
           if (!Number.isNaN(start)) embed += `&start=${start}`;
+        } else if (startSec > 5) {
+          embed += `&start=${startSec}`;
         }
         return embed;
       }
@@ -130,7 +149,9 @@ export function resolveEmbedUrl(rawUrl: string | null | undefined): string {
       /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))([\w-]{11})/
     );
     if (ytMatch && ytMatch[1]) {
-      return `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&rel=0`;
+      let embed = `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&rel=0`;
+      if (startSec > 5) embed += `&start=${startSec}`;
+      return embed;
     }
   }
 
@@ -140,6 +161,9 @@ export function resolveEmbedUrl(rawUrl: string | null | undefined): string {
     if (!embed.includes('autoplay=')) {
       embed += embed.includes('?') ? '&autoplay=true' : '?autoplay=true';
     }
+    if (startSec > 5 && !embed.includes('start=')) {
+      embed += `&start=${startSec}`;
+    }
     return embed;
   }
 
@@ -147,6 +171,9 @@ export function resolveEmbedUrl(rawUrl: string | null | undefined): string {
     let embed = url;
     if (!embed.includes('autoplay=')) {
       embed += embed.includes('?') ? '&autoplay=true' : '?autoplay=true';
+    }
+    if (startSec > 5 && !embed.includes('start=')) {
+      embed += `&start=${startSec}`;
     }
     return embed;
   }
@@ -167,7 +194,116 @@ export function VideoPlayerModal({
   const videoUrl = episode.video_url?.trim() ?? '';
   const isDirect = useMemo(() => isDirectVideoUrl(videoUrl), [videoUrl]);
   const isHls = useMemo(() => isHlsUrl(videoUrl), [videoUrl]);
-  const embedUrl = useMemo(() => (!isDirect ? resolveEmbedUrl(videoUrl) : ''), [isDirect, videoUrl]);
+
+  const episodeTitle = episode.title || `ភាគទី ${episode.episode_number}`;
+
+  // Look up prior saved watch progress for this exact episode
+  const initialSavedTime = useMemo(() => {
+    const existing = getMovieWatchProgress(movie.id);
+    if (existing && String(existing.episodeId) === String(episode.id)) {
+      return existing.progressSeconds > 5 ? existing.progressSeconds : 0;
+    }
+    return 0;
+  }, [movie.id, episode.id]);
+
+  const embedUrl = useMemo(
+    () => (!isDirect ? resolveEmbedUrl(videoUrl, initialSavedTime) : ''),
+    [isDirect, videoUrl, initialSavedTime]
+  );
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const lastSavedTimeRef = useRef<number>(initialSavedTime);
+  const [resumeNotice, setResumeNotice] = useState<string | null>(null);
+
+  // Persistent progress recorder
+  const recordProgress = useCallback(
+    (currentTime: number, totalDuration: number) => {
+      if (!hasAccess || !videoUrl) return;
+      const duration = totalDuration > 0 ? totalDuration : 1440;
+      const progress = Math.max(0, Math.min(currentTime, duration));
+      lastSavedTimeRef.current = progress;
+
+      saveWatchProgress({
+        movieId: movie.id,
+        movieTitle: movie.title,
+        posterUrl: movie.poster_url,
+        category: movie.category,
+        isVip: movie.is_vip,
+        episodeId: episode.id,
+        episodeNumber: episode.episode_number,
+        episodeTitle,
+        progressSeconds: progress,
+        durationSeconds: duration,
+        videoUrl,
+      });
+    },
+    [hasAccess, videoUrl, movie, episode, episodeTitle]
+  );
+
+  // Native video event handlers
+  const handleVideoLoadedMetadata = () => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    if (initialSavedTime > 5 && initialSavedTime < (video.duration || 1440) - 10) {
+      video.currentTime = initialSavedTime;
+      setResumeNotice(`បានបន្តពី ${formatDuration(initialSavedTime)}`);
+      window.setTimeout(() => setResumeNotice(null), 3500);
+    }
+  };
+
+  const handleVideoTimeUpdate = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    const current = video.currentTime;
+    if (Math.abs(current - lastSavedTimeRef.current) >= 4) {
+      recordProgress(current, video.duration || 1440);
+    }
+  };
+
+  const handleVideoEnded = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    recordProgress(video.duration || 1440, video.duration || 1440);
+  };
+
+  // Iframe active timer progress tracker
+  useEffect(() => {
+    if (isDirect || !hasAccess || !videoUrl) return;
+
+    if (initialSavedTime > 5) {
+      setResumeNotice(`បានបន្តពី ${formatDuration(initialSavedTime)}`);
+      const timer = window.setTimeout(() => setResumeNotice(null), 3500);
+      return () => window.clearTimeout(timer);
+    }
+
+    let elapsed = initialSavedTime;
+    const interval = window.setInterval(() => {
+      elapsed += 3;
+      recordProgress(elapsed, 1440);
+    }, 3000);
+
+    return () => {
+      window.clearInterval(interval);
+      recordProgress(elapsed, 1440);
+    };
+  }, [isDirect, hasAccess, videoUrl, initialSavedTime, recordProgress]);
+
+  const handleCloseModal = () => {
+    if (isDirect && videoRef.current) {
+      recordProgress(videoRef.current.currentTime, videoRef.current.duration || 1440);
+    }
+    triggerHaptic('light');
+    onClose();
+  };
+
+  const handleSwitchEpisode = (targetEp: Episode) => {
+    if (isDirect && videoRef.current) {
+      recordProgress(videoRef.current.currentTime, videoRef.current.duration || 1440);
+    }
+    triggerHaptic('light');
+    onSelectEpisode(targetEp);
+  };
 
   const currentIndex = movie.episodes.findIndex((ep) => ep.id === episode.id);
   const prevEpisode = currentIndex > 0 ? movie.episodes[currentIndex - 1] : null;
@@ -186,14 +322,12 @@ export function VideoPlayerModal({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        handleCloseModal();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
-
-  const episodeTitle = episode.title || `ភាគទី ${episode.episode_number}`;
+  }, [handleCloseModal]);
 
   return (
     <div
@@ -247,10 +381,7 @@ export function VideoPlayerModal({
 
             <button
               type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onClose();
-              }}
+              onClick={handleCloseModal}
               aria-label="បិទកម្មវិធីចាក់វីដេអូ"
               title="បិទ (ត្រឡប់ទៅបញ្ជីភាគ)"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#262626] text-[#f5f5f5] transition-colors hover:bg-[#333333] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5b400]"
@@ -262,6 +393,14 @@ export function VideoPlayerModal({
 
         {/* Video Screen Area */}
         <div className="relative w-full bg-black p-2 sm:p-4">
+          {/* Resume Toast Notice */}
+          {resumeNotice && (
+            <div className="absolute top-4 left-4 z-20 flex items-center gap-1.5 rounded-lg bg-[#121212]/90 border border-[#f5b400]/50 px-3 py-1.5 text-xs font-bold text-[#f5b400] shadow-xl backdrop-blur-md transition-opacity">
+              <Clock className="h-3.5 w-3.5" />
+              <span>{resumeNotice}</span>
+            </div>
+          )}
+
           {!hasAccess ? (
             /* VIP Locked Overlay - DO NOT render <iframe> or <video> tag at all */
             <div
@@ -328,12 +467,21 @@ export function VideoPlayerModal({
           ) : isDirect ? (
             /* Direct MP4/HLS links using native <video> */
             <video
+              ref={videoRef}
               controls
               autoPlay
               playsInline
               key={videoUrl}
               className="w-full aspect-video rounded-lg bg-black"
               src={videoUrl}
+              onLoadedMetadata={handleVideoLoadedMetadata}
+              onTimeUpdate={handleVideoTimeUpdate}
+              onEnded={handleVideoEnded}
+              onPause={() => {
+                if (videoRef.current) {
+                  recordProgress(videoRef.current.currentTime, videoRef.current.duration || 1440);
+                }
+              }}
             >
               <source
                 src={videoUrl}
@@ -366,8 +514,7 @@ export function VideoPlayerModal({
               disabled={!prevEpisode}
               onClick={() => {
                 if (prevEpisode) {
-                  triggerHaptic('light');
-                  onSelectEpisode(prevEpisode);
+                  handleSwitchEpisode(prevEpisode);
                 }
               }}
               className="flex items-center gap-1 rounded-lg border border-[#2f2f2f] bg-[#222222] px-3 py-1.5 text-xs font-medium text-[#e5e5e5] transition-colors hover:border-[#f5b400]/50 hover:bg-[#2a2a2a] disabled:cursor-not-allowed disabled:opacity-40"
@@ -389,8 +536,7 @@ export function VideoPlayerModal({
               disabled={!nextEpisode}
               onClick={() => {
                 if (nextEpisode) {
-                  triggerHaptic('light');
-                  onSelectEpisode(nextEpisode);
+                  handleSwitchEpisode(nextEpisode);
                 }
               }}
               className="flex items-center gap-1 rounded-lg border border-[#2f2f2f] bg-[#222222] px-3 py-1.5 text-xs font-medium text-[#e5e5e5] transition-colors hover:border-[#f5b400]/50 hover:bg-[#2a2a2a] disabled:cursor-not-allowed disabled:opacity-40"
@@ -418,10 +564,7 @@ export function VideoPlayerModal({
                     <button
                       key={ep.id}
                       type="button"
-                      onClick={() => {
-                        triggerHaptic('light');
-                        onSelectEpisode(ep);
-                      }}
+                      onClick={() => handleSwitchEpisode(ep)}
                       className={`flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition-colors ${
                         isCurrent
                           ? 'bg-[#f5b400] text-[#121212] font-bold'
