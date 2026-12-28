@@ -64,6 +64,7 @@ interface SupabaseEpisodeRow {
   telegram_message_id: number | null;
   is_vip: boolean | null;
   created_at: string | null;
+  video_url?: string | null;
 }
 
 function mapSupabaseData(
@@ -90,6 +91,7 @@ function mapSupabaseData(
           : null,
       is_vip: Boolean(row.is_vip),
       created_at: row.created_at ?? '',
+      video_url: row.video_url?.trim() || null,
     };
 
     const existing = episodesByMovie.get(movieId);
@@ -172,7 +174,7 @@ export default function App() {
         supabaseClient
           .from('episodes')
           .select(
-            'id, movie_id, episode_number, title, telegram_channel_id, telegram_message_id, is_vip, created_at'
+            'id, movie_id, episode_number, title, telegram_channel_id, telegram_message_id, is_vip, created_at, video_url'
           )
           .order('episode_number', { ascending: true }),
       ]);
@@ -265,6 +267,11 @@ export default function App() {
   };
 
   const handlePlayEpisode = async (movie: Movie, episode: Episode) => {
+    // If the episode has a video_url, it is played directly in the embedded video player modal.
+    if (episode.video_url) {
+      return;
+    }
+
     if (isSendingEpisode) return;
     triggerHaptic('medium');
 
