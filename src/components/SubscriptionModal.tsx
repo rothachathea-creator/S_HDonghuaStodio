@@ -9,9 +9,13 @@ import {
   Download,
   Film,
   Loader2,
+  Maximize2,
+  QrCode,
   Sparkles,
   X,
 } from 'lucide-react';
+import khqrImage from '../assets/images/khqr.png';
+import khqrFullImage from '../assets/images/khqr-full.jpg';
 import type { Movie } from '../data/movies';
 import { supabaseClient } from '../lib/supabase';
 import {
@@ -40,7 +44,10 @@ export const PAYMENT_DETAILS = {
   usdAccount: '086 795 995',
   khqrImageUrl:
     (import.meta.env.VITE_KHQR_IMAGE_URL as string | undefined) ||
-    '[PASTE_YOUR_KHQR_URL_HERE]',
+    khqrImage,
+  khqrFullImageUrl:
+    (import.meta.env.VITE_KHQR_FULL_IMAGE_URL as string | undefined) ||
+    khqrFullImage,
 };
 
 export const PAYMENT_PLANS: PaymentPlan[] = [
@@ -102,6 +109,8 @@ export function SubscriptionModal({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [confirmedTime, setConfirmedTime] = useState<string>('');
+  const [qrViewMode, setQrViewMode] = useState<'focused' | 'full'>('focused');
+  const [isZoomed, setIsZoomed] = useState<boolean>(false);
 
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -112,6 +121,8 @@ export function SubscriptionModal({
       setTimeLeft(120);
       setIsSubmitting(false);
       setErrorMessage(null);
+      setQrViewMode('focused');
+      setIsZoomed(false);
       return;
     }
 
@@ -180,28 +191,49 @@ export function SubscriptionModal({
     setTimeLeft(120);
   };
 
-  // Generate downloadable QR card canvas
-  const handleDownloadQr = () => {
+  // Generate downloadable QR card canvas or download real ABA KHQR image
+  const handleDownloadQr = async () => {
     triggerHaptic('medium');
 
-    // If an external image URL was provided and is not the placeholder, download it directly
-    const rawUrl = PAYMENT_DETAILS.khqrImageUrl.trim();
+    const downloadUrl =
+      qrViewMode === 'focused'
+        ? (PAYMENT_DETAILS.khqrImageUrl || PAYMENT_DETAILS.khqrFullImageUrl)
+        : (PAYMENT_DETAILS.khqrFullImageUrl || PAYMENT_DETAILS.khqrImageUrl);
+
     const isCustomUrl =
-      rawUrl !== '' &&
-      rawUrl !== '[PASTE_YOUR_KHQR_URL_HERE]' &&
-      (rawUrl.startsWith('http://') ||
-        rawUrl.startsWith('https://') ||
-        rawUrl.startsWith('data:image'));
+      Boolean(downloadUrl) &&
+      downloadUrl.trim() !== '' &&
+      downloadUrl.trim() !== '[PASTE_YOUR_KHQR_URL_HERE]';
 
     if (isCustomUrl) {
-      const link = document.createElement('a');
-      link.href = rawUrl;
-      link.target = '_blank';
-      link.download = `ABA_KHQR_${PAYMENT_DETAILS.displayName}_${selectedPlan.amount}.jpg`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      return;
+      const fileName =
+        qrViewMode === 'focused'
+          ? `ABA_KHQR_${PAYMENT_DETAILS.displayName}_QR_${selectedPlan.amount}.png`
+          : `ABA_KHQR_${PAYMENT_DETAILS.displayName}_Full_${selectedPlan.amount}.jpg`;
+
+      try {
+        const response = await fetch(downloadUrl);
+        const blob = await response.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+        return;
+      } catch {
+        // Fallback for non-fetchable urls
+        const link = document.createElement('a');
+        link.href = downloadUrl;
+        link.target = '_blank';
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        return;
+      }
     }
 
     // Otherwise, generate a clean ABA KHQR image on canvas and download
@@ -422,13 +454,10 @@ export function SubscriptionModal({
 
   if (!isOpen) return null;
 
-  const rawUrl = PAYMENT_DETAILS.khqrImageUrl.trim();
+  const rawUrl = PAYMENT_DETAILS.khqrImageUrl?.trim() || '';
   const hasValidCustomImageUrl =
     rawUrl !== '' &&
-    rawUrl !== '[PASTE_YOUR_KHQR_URL_HERE]' &&
-    (rawUrl.startsWith('http://') ||
-      rawUrl.startsWith('https://') ||
-      rawUrl.startsWith('data:image'));
+    rawUrl !== '[PASTE_YOUR_KHQR_URL_HERE]';
 
   return (
     <div
@@ -641,12 +670,47 @@ export function SubscriptionModal({
               {/* ABA KHQR Card Display */}
               <div className="overflow-hidden rounded-2xl border border-[#333333] bg-[#ffffff] text-[#121212] shadow-xl">
                 {/* ABA Red KHQR Header */}
-                <div className="bg-[#003E5C] px-4 py-3 flex items-center justify-between text-white border-b-4 border-[#E1251B]">
+                <div className="bg-[#003E5C] px-3.5 sm:px-4 py-3 flex items-center justify-between text-white border-b-4 border-[#E1251B]">
                   <div className="flex items-center gap-2">
-                    <span className="text-lg font-black tracking-wider">ABA' PAY</span>
+                    <span className="text-base sm:text-lg font-black tracking-wider">ABA' PAY</span>
                   </div>
-                  <div className="rounded bg-[#E1251B] px-2 py-0.5 text-xs font-bold tracking-widest text-white shadow-sm">
-                    KHQR
+                  <div className="flex items-center gap-1.5 sm:gap-2">
+                    {/* View Switcher: QR Code vs Full Poster */}
+                    <div className="flex items-center rounded-lg bg-black/25 p-0.5 text-[11px] font-semibold text-white/90">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          setQrViewMode('focused');
+                        }}
+                        className={`flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors ${
+                          qrViewMode === 'focused'
+                            ? 'bg-[#f5b400] text-[#121212] shadow-xs'
+                            : 'text-white/80 hover:text-white'
+                        }`}
+                      >
+                        <QrCode className="h-3 w-3" />
+                        <span>QR កូដ</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          setQrViewMode('full');
+                        }}
+                        className={`flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors ${
+                          qrViewMode === 'full'
+                            ? 'bg-[#f5b400] text-[#121212] shadow-xs'
+                            : 'text-white/80 hover:text-white'
+                        }`}
+                      >
+                        <span>ផ្ទាំង ABA ពេញ</span>
+                      </button>
+                    </div>
+
+                    <div className="rounded bg-[#E1251B] px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-xs font-bold tracking-widest text-white shadow-sm">
+                      KHQR
+                    </div>
                   </div>
                 </div>
 
@@ -661,13 +725,65 @@ export function SubscriptionModal({
                   </span>
 
                   {/* QR Image Area */}
-                  <div className="mt-3 flex items-center justify-center rounded-2xl border border-gray-200 bg-gray-50 p-3 shadow-inner">
+                  <div className="mt-3 flex items-center justify-center rounded-2xl border border-gray-200 bg-gray-50 p-2 sm:p-3 shadow-inner max-w-full">
                     {hasValidCustomImageUrl ? (
-                      <img
-                        src={PAYMENT_DETAILS.khqrImageUrl}
-                        alt="ABA KHQR"
-                        className="h-56 w-56 object-contain rounded-xl"
-                      />
+                      qrViewMode === 'focused' ? (
+                        <div
+                          className="group relative cursor-pointer"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            setIsZoomed(true);
+                          }}
+                          title="ចុចដើម្បីពង្រីក"
+                        >
+                          <img
+                            src={PAYMENT_DETAILS.khqrImageUrl}
+                            alt="ABA KHQR - SOKHORN TENG"
+                            className="h-56 w-56 sm:h-60 sm:w-60 object-contain rounded-xl bg-white p-1.5 shadow-sm transition-transform duration-150 group-hover:scale-102"
+                          />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              triggerHaptic('light');
+                              setIsZoomed(true);
+                            }}
+                            className="absolute bottom-2 right-2 flex items-center gap-1 rounded-lg bg-black/75 px-2 py-1 text-[11px] font-medium text-white shadow-md backdrop-blur-xs transition hover:bg-black"
+                            aria-label="ពង្រីក QR"
+                          >
+                            <Maximize2 className="h-3 w-3 text-[#f5b400]" />
+                            <span>ពង្រីក</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div
+                          className="group relative cursor-pointer flex justify-center"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            setIsZoomed(true);
+                          }}
+                          title="ចុចដើម្បីពង្រីក"
+                        >
+                          <img
+                            src={PAYMENT_DETAILS.khqrFullImageUrl}
+                            alt="ABA Bank KHQR Standee - SOKHORN TENG"
+                            className="max-h-72 w-auto object-contain rounded-xl shadow-md transition-transform duration-150 group-hover:scale-102"
+                          />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              triggerHaptic('light');
+                              setIsZoomed(true);
+                            }}
+                            className="absolute bottom-2 right-2 flex items-center gap-1 rounded-lg bg-black/75 px-2 py-1 text-[11px] font-medium text-white shadow-md backdrop-blur-xs transition hover:bg-black"
+                            aria-label="ពង្រីកផ្ទាំងពេញ"
+                          >
+                            <Maximize2 className="h-3 w-3 text-[#f5b400]" />
+                            <span>ពង្រីក</span>
+                          </button>
+                        </div>
+                      )
                     ) : (
                       /* High Quality Visual Authentic KHQR Pattern with Bakong Center */
                       <div className="relative flex h-52 w-52 flex-col items-center justify-center rounded-xl bg-white p-2 border border-gray-200 shadow-sm">
@@ -908,6 +1024,74 @@ export function SubscriptionModal({
           )}
         </div>
       </div>
+
+      {/* Fullscreen Zoom Modal for High-Resolution ABA KHQR View */}
+      {isZoomed && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/90 p-4 sm:p-6 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setIsZoomed(false)}
+        >
+          <div
+            className="relative flex max-h-[92vh] max-w-md w-full flex-col items-center justify-center rounded-3xl border border-[#333333] bg-[#1a1a1a] p-4 sm:p-5 text-[#f5f5f5] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex w-full items-center justify-between pb-3 border-b border-[#2a2a2a]">
+              <div className="flex items-center gap-2">
+                <div className="h-2.5 w-2.5 rounded-full bg-[#f5b400]" />
+                <h3 className="text-sm sm:text-base font-bold text-white">
+                  {qrViewMode === 'full' ? 'ផ្ទាំង ABA KHQR ផ្លូវការ' : 'ABA KHQR (SOKHORN TENG)'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsZoomed(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#2a2a2a] text-[#a3a3a3] hover:bg-[#333333] hover:text-white"
+                aria-label="បិទ"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Image display */}
+            <div className="my-4 flex max-h-[58vh] w-full items-center justify-center overflow-auto rounded-2xl bg-white p-2 sm:p-3">
+              <img
+                src={qrViewMode === 'full' ? PAYMENT_DETAILS.khqrFullImageUrl : PAYMENT_DETAILS.khqrImageUrl}
+                alt="ABA KHQR Large View"
+                className="max-h-[54vh] w-auto object-contain rounded-xl"
+              />
+            </div>
+
+            {/* Info and Actions */}
+            <div className="w-full space-y-3">
+              <div className="flex items-center justify-between rounded-xl bg-[#242424] px-3 py-2 text-xs text-[#a3a3a3]">
+                <span>ចំនួនត្រូវបង់៖ <strong className="text-[#f5b400] text-sm">{formattedAmount}</strong></span>
+                <span>USD: <strong className="text-white font-mono">{PAYMENT_DETAILS.usdAccount}</strong></span>
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadQr}
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#f5b400] py-2.5 text-xs sm:text-sm font-bold text-[#121212] transition hover:bg-[#ffc31f]"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>ទាញយករូបភាព (Download)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsZoomed(false)}
+                  className="rounded-xl border border-[#333333] bg-[#242424] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white transition hover:bg-[#303030]"
+                >
+                  បិទ
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
