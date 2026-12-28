@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bookmark, Check, Loader2, Play, X } from 'lucide-react';
+import { Bookmark, Check, Crown, Loader2, Play, Sparkles, X } from 'lucide-react';
 import { getMovieYear, type Episode, type Movie } from '../data/movies';
 import { triggerHaptic } from '../types/telegram';
 import { PosterImage } from './PosterImage';
@@ -12,6 +12,7 @@ interface MovieDetailSheetProps {
   onClose: () => void;
   onToggleSave: (movieId: string) => void;
   onPlayEpisode: (movie: Movie, episode: Episode) => void;
+  onOpenSubscription?: (movie: Movie | null, planId?: 'vip_monthly' | 'single_movie') => void;
 }
 
 export function MovieDetailSheet({
@@ -21,6 +22,7 @@ export function MovieDetailSheet({
   onClose,
   onToggleSave,
   onPlayEpisode,
+  onOpenSubscription,
 }: MovieDetailSheetProps) {
   const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null);
   const [playingEpisode, setPlayingEpisode] = useState<Episode | null>(null);
@@ -147,6 +149,36 @@ export function MovieDetailSheet({
               </p>
             )}
 
+            {/* VIP Subscription / Buy Movie Banner */}
+            {(movie.is_vip || movie.episodes.some((e) => e.is_vip)) && (
+              <div className="mt-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-[#f5b400]/30 bg-gradient-to-r from-[#261f12] via-[#1f1b13] to-[#1a1a1a] p-3.5">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#f5b400]/20 text-[#f5b400] border border-[#f5b400]/30">
+                    <Crown className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-[#f5b400]">
+                      {movie.is_vip ? 'ភាពយន្តសមាជិក VIP' : 'មានភាគ VIP'}
+                    </p>
+                    <p className="text-[11px] text-[#cfcfcf]">
+                      ជាវគម្រោង $1.25 / 30 ថ្ងៃ ឬទិញរឿងនេះមួយចប់ 5,000៛
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onOpenSubscription?.(movie, 'single_movie');
+                  }}
+                  className="flex min-h-[36px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-[#f5b400] px-3.5 text-xs font-bold text-[#121212] transition-colors hover:bg-[#ffc31f] active:scale-[0.98]"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>ជាវ VIP / បង់ប្រាក់</span>
+                </button>
+              </div>
+            )}
+
             <div className="mt-6">
               <div className="mb-3 flex items-center justify-between border-b border-[#2a2a2a] pb-2">
                 <h3 className="text-sm font-semibold text-[#f5f5f5]">បញ្ជីភាគ</h3>
@@ -221,7 +253,22 @@ export function MovieDetailSheet({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-3 border-t border-[#2a2a2a] bg-[#181818] px-5 py-3.5 pb-safe sm:px-6">
+          <div className="flex shrink-0 items-center gap-2.5 border-t border-[#2a2a2a] bg-[#181818] px-5 py-3.5 pb-safe sm:px-6">
+            {(movie.is_vip || activeEpisode?.is_vip) && onOpenSubscription && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onOpenSubscription(movie, 'single_movie');
+                }}
+                title="ជាវគម្រោងសមាជិក (VIP) ឬទិញរឿងមួយចប់"
+                className="flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#f5b400]/40 bg-[#f5b400]/15 px-3.5 text-xs font-bold text-[#f5b400] transition-colors hover:bg-[#f5b400]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5b400]"
+              >
+                <Crown className="h-4 w-4" />
+                <span className="hidden sm:inline">ជាវ VIP</span>
+              </button>
+            )}
+
             <button
               type="button"
               disabled={!activeEpisode || isSending}
@@ -269,6 +316,9 @@ export function MovieDetailSheet({
             setSelectedEpisodeId(ep.id);
             setPlayingEpisode(ep);
           }}
+          onOpenSubscription={
+            onOpenSubscription ? () => onOpenSubscription(movie, 'single_movie') : undefined
+          }
         />
       )}
     </>
