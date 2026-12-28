@@ -5,6 +5,7 @@ import {
   type Episode,
   type Movie,
 } from './data/movies';
+import { checkEpisodeAccess, type UserProfile } from './utils/vipAccess';
 import { supabaseClient, supabaseConfigError } from './lib/supabase';
 import {
   initTelegramApp,
@@ -161,6 +162,43 @@ export default function App() {
   const [subscriptionMovie, setSubscriptionMovie] = useState<Movie | null>(null);
   const [subscriptionPlanId, setSubscriptionPlanId] = useState<'vip_monthly' | 'single_movie' | null>(null);
 
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(() => {
+    try {
+      const raw =
+        localStorage.getItem('khmer_movie_user_profile') ||
+        localStorage.getItem('userProfile');
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return null;
+  });
+
+  const [purchasedMovieIds, setPurchasedMovieIds] = useState<string[]>(() => {
+    try {
+      const raw =
+        localStorage.getItem('khmer_movie_purchased_movie_ids') ||
+        localStorage.getItem('purchasedMovieIds');
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    // Expose helpers for testing and verification
+    (window as any).__setUserProfile = (profile: UserProfile | null) => {
+      setUserProfile(profile);
+      if (profile) {
+        localStorage.setItem('khmer_movie_user_profile', JSON.stringify(profile));
+      } else {
+        localStorage.removeItem('khmer_movie_user_profile');
+        localStorage.removeItem('userProfile');
+      }
+    };
+    (window as any).__setPurchasedMovieIds = (ids: string[]) => {
+      setPurchasedMovieIds(ids);
+      localStorage.setItem('khmer_movie_purchased_movie_ids', JSON.stringify(ids));
+    };
+  }, []);
+
   useEffect(() => {
     const user = initTelegramApp();
     if (user) {
@@ -297,6 +335,12 @@ export default function App() {
   const handlePlayEpisode = async (movie: Movie, episode: Episode) => {
     // If the episode has a video_url, it is played directly in the embedded video player modal.
     if (episode.video_url) {
+      return;
+    }
+
+    const hasAccess = checkEpisodeAccess(episode, movie, userProfile, purchasedMovieIds);
+    if (!hasAccess) {
+      handleOpenSubscription(movie, 'single_movie');
       return;
     }
 
@@ -749,6 +793,8 @@ export default function App() {
         movie={selectedMovie}
         isSaved={selectedMovie ? savedIds.includes(selectedMovie.id) : false}
         isSending={isSendingEpisode}
+        userProfile={userProfile}
+        purchasedMovieIds={purchasedMovieIds}
         onClose={() => setSelectedMovie(null)}
         onToggleSave={handleToggleSave}
         onPlayEpisode={(movie, episode) => void handlePlayEpisode(movie, episode)}

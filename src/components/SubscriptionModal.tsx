@@ -461,7 +461,7 @@ export function SubscriptionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-5 backdrop-blur-md overflow-y-auto"
+      className="fixed inset-0 z-[75] flex items-center justify-center bg-black/80 p-3 sm:p-5 backdrop-blur-md overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="subscription-modal-title"
@@ -1028,7 +1028,7 @@ export function SubscriptionModal({
       {/* Fullscreen Zoom Modal for High-Resolution ABA KHQR View */}
       {isZoomed && (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/90 p-4 sm:p-6 backdrop-blur-md"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/90 p-4 sm:p-6 backdrop-blur-md"
           role="dialog"
           aria-modal="true"
           onClick={() => setIsZoomed(false)}

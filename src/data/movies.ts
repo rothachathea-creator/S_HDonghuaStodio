@@ -33,3 +33,10 @@ export function getMovieYear(createdAt: string): string {
 export function formatMovieAlertTitle(movie: Movie): string {
   return `រឿងភាគ៖ ${movie.title}`;
 }
+
+export {
+  checkEpisodeAccess,
+  hasEpisodeAccess,
+  type UserProfile,
+} from '../utils/vipAccess';
+
