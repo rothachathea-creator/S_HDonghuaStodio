@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bookmark, Check, Crown, Loader2, Lock, Play, Sparkles, X } from 'lucide-react';
+import { Bookmark, Check, Crown, Loader2, Lock, Play, X } from 'lucide-react';
 import { getMovieYear, type Episode, type Movie } from '../data/movies';
 import { checkEpisodeAccess, type UserProfile } from '../utils/vipAccess';
 import { triggerHaptic } from '../types/telegram';
@@ -57,21 +57,32 @@ export function MovieDetailSheet({
   const activeEpisode =
     movie.episodes.find((ep) => ep.id === selectedEpisodeId) ?? movie.episodes[0] ?? null;
   const activeEpisodeAccess = activeEpisode
-    ? checkEpisodeAccess(activeEpisode, movie, userProfile, purchasedMovieIds)
+    ? !activeEpisode.is_vip ||
+      (userProfile?.is_vip === true &&
+        userProfile?.vip_expires_at &&
+        new Date(userProfile.vip_expires_at) > new Date()) ||
+      purchasedMovieIds.includes(movie.id)
     : false;
   const year = getMovieYear(movie.created_at);
 
   const handleEpisodeClick = (ep: Episode) => {
     setSelectedEpisodeId(ep.id);
     triggerHaptic('light');
+    const hasAccess =
+      !ep.is_vip ||
+      (userProfile?.is_vip === true &&
+        userProfile?.vip_expires_at &&
+        new Date(userProfile.vip_expires_at) > new Date()) ||
+      purchasedMovieIds.includes(movie.id);
+
     if (ep.video_url) {
-      // Direct in-app player modal (does NOT call send-video, does NOT close app)
-      // VideoPlayerModal will show the video if hasAccess, or the locked overlay with KHQR button if !hasAccess
+      // Direct in-app player modal (VideoPlayerModal will play video immediately if hasAccess, or show locked overlay if !hasAccess)
       setPlayingEpisode(ep);
     } else {
-      const hasAccess = checkEpisodeAccess(ep, movie, userProfile, purchasedMovieIds);
       if (!hasAccess) {
         onOpenSubscription?.(movie, 'single_movie');
+      } else {
+        onPlayEpisode(movie, ep);
       }
     }
   };
@@ -80,11 +91,15 @@ export function MovieDetailSheet({
     if (!activeEpisode) return;
     triggerHaptic('medium');
 
-    const hasAccess = checkEpisodeAccess(activeEpisode, movie, userProfile, purchasedMovieIds);
+    const hasAccess =
+      !activeEpisode.is_vip ||
+      (userProfile?.is_vip === true &&
+        userProfile?.vip_expires_at &&
+        new Date(userProfile.vip_expires_at) > new Date()) ||
+      purchasedMovieIds.includes(movie.id);
 
     if (activeEpisode.video_url) {
       // Open embedded video player modal directly inside Telegram Mini App
-      // VideoPlayerModal will show the video if hasAccess, or the locked overlay with KHQR button if !hasAccess
       setPlayingEpisode(activeEpisode);
     } else {
       if (!hasAccess) {
@@ -170,36 +185,6 @@ export function MovieDetailSheet({
               </p>
             )}
 
-            {/* VIP Subscription / Buy Movie Banner */}
-            {(movie.is_vip || movie.episodes.some((e) => e.is_vip)) && (
-              <div className="mt-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-[#f5b400]/30 bg-gradient-to-r from-[#261f12] via-[#1f1b13] to-[#1a1a1a] p-3.5">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#f5b400]/20 text-[#f5b400] border border-[#f5b400]/30">
-                    <Crown className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold text-[#f5b400]">
-                      {movie.is_vip ? 'ភាពយន្តសមាជិក VIP' : 'មានភាគ VIP'}
-                    </p>
-                    <p className="text-[11px] text-[#cfcfcf]">
-                      ជាវគម្រោង $3.00 / 30 ថ្ងៃ ឬទិញរឿងនេះមួយចប់ 5,000៛
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    onOpenSubscription?.(movie, 'single_movie');
-                  }}
-                  className="flex min-h-[36px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-[#f5b400] px-3.5 text-xs font-bold text-[#121212] transition-colors hover:bg-[#ffc31f] active:scale-[0.98]"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>ជាវ VIP / បង់ប្រាក់</span>
-                </button>
-              </div>
-            )}
-
             <div className="mt-6">
               <div className="mb-3 flex items-center justify-between border-b border-[#2a2a2a] pb-2">
                 <h3 className="text-sm font-semibold text-[#f5f5f5]">បញ្ជីភាគ</h3>
@@ -212,9 +197,13 @@ export function MovieDetailSheet({
                 <ul className="divide-y divide-[#252525]">
                   {movie.episodes.map((ep) => {
                     const isActive = activeEpisode?.id === ep.id;
-                    const hasVideo = Boolean(ep.video_url);
-                    const epAccess = checkEpisodeAccess(ep, movie, userProfile, purchasedMovieIds);
-                    const isLocked = ep.is_vip && !epAccess;
+                    const hasAccess =
+                      !ep.is_vip ||
+                      (userProfile?.is_vip === true &&
+                        userProfile?.vip_expires_at &&
+                        new Date(userProfile.vip_expires_at) > new Date()) ||
+                      purchasedMovieIds.includes(movie.id);
+                    const isLocked = ep.is_vip && !hasAccess;
 
                     return (
                       <li key={ep.id}>
@@ -230,19 +219,15 @@ export function MovieDetailSheet({
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span
                               className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                                hasVideo
+                                isLocked
                                   ? 'bg-[#f5b400]/15 text-[#f5b400]'
-                                  : 'bg-[#262626] text-[#a3a3a3]'
+                                  : 'bg-emerald-500/15 text-emerald-400'
                               }`}
                             >
-                              {hasVideo ? (
-                                isLocked ? (
-                                  <Lock className="h-3 w-3" />
-                                ) : (
-                                  <Play className="h-3 w-3 fill-current ml-0.5" />
-                                )
+                              {isLocked ? (
+                                <Lock className="h-3 w-3" />
                               ) : (
-                                ep.episode_number
+                                <Play className="h-3 w-3 fill-current ml-0.5" />
                               )}
                             </span>
                             <span className="truncate text-sm font-medium">
@@ -251,27 +236,23 @@ export function MovieDetailSheet({
                           </div>
 
                           <span className="flex shrink-0 items-center gap-2 text-xs">
-                            {hasVideo && (
-                              <span
-                                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                                  isLocked
-                                    ? 'bg-[#f5b400]/15 text-[#f5b400]'
-                                    : 'bg-emerald-500/15 text-emerald-400'
-                                }`}
-                              >
-                                {isLocked ? 'VIP' : 'ទស្សនា'}
+                            {ep.is_vip ? (
+                              isLocked ? (
+                                <span className="flex items-center gap-1 rounded bg-[#f5b400]/15 px-2 py-0.5 text-[11px] font-bold text-[#f5b400] border border-[#f5b400]/30">
+                                  <Lock className="h-3 w-3" />
+                                  <span>VIP</span>
+                                </span>
+                              ) : (
+                                <span className="flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-400 border border-emerald-500/30">
+                                  <Play className="h-2.5 w-2.5 fill-current" />
+                                  <span>VIP</span>
+                                </span>
+                              )
+                            ) : (
+                              <span className="rounded bg-white/[0.06] px-2 py-0.5 text-[11px] font-normal text-[#a3a3a3]">
+                                ឥតគិតថ្លៃ
                               </span>
                             )}
-                            <span
-                              className={`flex items-center gap-1 ${
-                                ep.is_vip
-                                  ? 'font-semibold text-[#f5b400]'
-                                  : 'font-normal text-[#a3a3a3]'
-                              }`}
-                            >
-                              {isLocked && <Lock className="h-3 w-3" />}
-                              <span>{ep.is_vip ? 'VIP' : 'ឥតគិតថ្លៃ'}</span>
-                            </span>
                             {isActive && <Check className="h-4 w-4 text-[#f5b400]" />}
                           </span>
                         </button>
@@ -288,7 +269,7 @@ export function MovieDetailSheet({
           </div>
 
           <div className="flex shrink-0 items-center gap-2.5 border-t border-[#2a2a2a] bg-[#181818] px-5 py-3.5 pb-safe sm:px-6">
-            {(movie.is_vip || activeEpisode?.is_vip) && onOpenSubscription && (
+            {activeEpisode?.is_vip && !activeEpisodeAccess && onOpenSubscription && (
               <button
                 type="button"
                 onClick={() => {

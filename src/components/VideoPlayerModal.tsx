@@ -238,7 +238,7 @@ export function VideoPlayerModal({
                   onOpenSubscription();
                 }}
                 className="flex items-center gap-1 rounded-full bg-[#f5b400] px-2.5 py-1 text-xs font-bold text-[#121212] transition-colors hover:bg-[#ffc31f]"
-                title="ជាវគម្រោងសមាជិក (VIP) $3.00 / 30 ថ្ងៃ"
+                title="ជាវគម្រោងសមាជិក (VIP) 5,000៛ / 30 ថ្ងៃ"
               >
                 <Crown className="h-3 w-3 fill-current" />
                 <span>ជាវ VIP</span>

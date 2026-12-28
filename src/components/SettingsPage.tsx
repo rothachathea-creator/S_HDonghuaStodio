@@ -13,6 +13,7 @@ import {
   HelpCircle,
   Info,
   LogOut,
+  Mail,
   MessageSquarePlus,
   Phone,
   RefreshCw,
@@ -25,6 +26,11 @@ import {
 } from 'lucide-react';
 import type { UserProfile } from '../utils/vipAccess';
 import { supabaseClient } from '../lib/supabase';
+import {
+  getPersistentUserId,
+  getSavedUserRegistration,
+  saveUserRegistration,
+} from '../utils/userProfile';
 import {
   closeTelegramApp,
   getTelegramWebApp,
@@ -60,41 +66,41 @@ export function SettingsPage({
   onOpenSubscription,
   onNavigateHome,
 }: SettingsPageProps) {
-  // Telegram User info resolution
+  // Telegram & persistent user info resolution
   const webAppUser = getTelegramWebApp()?.initDataUnsafe?.user ?? tgUser;
-  const telegramId = webAppUser?.id ? String(webAppUser.id) : null;
+  const effectiveUserId = getPersistentUserId(webAppUser);
+  const telegramId = webAppUser?.id ? String(webAppUser.id) : effectiveUserId;
 
   const defaultName = webAppUser
     ? `${webAppUser.first_name || ''} ${webAppUser.last_name || ''}`.trim() ||
       webAppUser.username ||
       'អ្នកប្រើប្រាស់'
-    : 'អ្នកប្រើប្រាស់ Telegram';
+    : 'អ្នកប្រើប្រាស់';
+
+  const initialData = getSavedUserRegistration(webAppUser);
 
   // State for account name
-  const [displayName, setDisplayName] = useState<string>(() => {
-    try {
-      return (
-        localStorage.getItem('khmer_movie_user_custom_name') || defaultName
-      );
-    } catch {
-      return defaultName;
-    }
-  });
+  const [displayName, setDisplayName] = useState<string>(
+    initialData.displayName || defaultName
+  );
   const [isEditingName, setIsEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(displayName);
 
   // State for phone number
-  const [phoneNumber, setPhoneNumber] = useState<string>(() => {
-    try {
-      return localStorage.getItem('khmer_movie_user_phone') || '';
-    } catch {
-      return '';
-    }
-  });
+  const [phoneNumber, setPhoneNumber] = useState<string>(
+    initialData.phoneNumber || ''
+  );
   const [isEditingPhone, setIsEditingPhone] = useState(false);
   const [phoneInput, setPhoneInput] = useState(phoneNumber);
   const [isSavingPhone, setIsSavingPhone] = useState(false);
   const [phoneSavedNotice, setPhoneSavedNotice] = useState(false);
+
+  // State for email
+  const [email, setEmail] = useState<string>(initialData.email || '');
+  const [isEditingEmail, setIsEditingEmail] = useState(false);
+  const [emailInput, setEmailInput] = useState(email);
+  const [isSavingEmail, setIsSavingEmail] = useState(false);
+  const [emailSavedNotice, setEmailSavedNotice] = useState(false);
 
   // Payment history state
   const [payments, setPayments] = useState<PaymentHistoryItem[]>([]);
@@ -228,25 +234,13 @@ export function SettingsPage({
     setIsSavingPhone(true);
 
     try {
-      localStorage.setItem('khmer_movie_user_phone', cleaned);
+      await saveUserRegistration({
+        displayName,
+        phoneNumber: cleaned,
+        email,
+        tgUser: webAppUser,
+      });
       setPhoneNumber(cleaned);
-
-      // Attempt to save to Supabase users table if available
-      if (supabaseClient && telegramId) {
-        try {
-          await supabaseClient.from('users').upsert({
-            telegram_id: telegramId,
-            phone_number: cleaned,
-            username: webAppUser?.username || null,
-            first_name: webAppUser?.first_name || null,
-            last_name: webAppUser?.last_name || null,
-            updated_at: new Date().toISOString(),
-          });
-        } catch (err) {
-          console.warn('Supabase users upsert warning:', err);
-        }
-      }
-
       setPhoneSavedNotice(true);
       setIsEditingPhone(false);
       window.setTimeout(() => setPhoneSavedNotice(false), 2500);
@@ -257,14 +251,43 @@ export function SettingsPage({
     }
   };
 
+  // Handle saving email
+  const handleSaveEmail = async () => {
+    triggerHaptic('medium');
+    const cleaned = emailInput.trim();
+    setIsSavingEmail(true);
+
+    try {
+      await saveUserRegistration({
+        displayName,
+        phoneNumber,
+        email: cleaned,
+        tgUser: webAppUser,
+      });
+      setEmail(cleaned);
+      setEmailSavedNotice(true);
+      setIsEditingEmail(false);
+      window.setTimeout(() => setEmailSavedNotice(false), 2500);
+    } catch {
+      // Ignore storage errors
+    } finally {
+      setIsSavingEmail(false);
+    }
+  };
+
   // Handle saving custom display name
-  const handleSaveName = () => {
+  const handleSaveName = async () => {
     triggerHaptic('light');
     const trimmed = nameInput.trim() || defaultName;
     setDisplayName(trimmed);
     setIsEditingName(false);
     try {
-      localStorage.setItem('khmer_movie_user_custom_name', trimmed);
+      await saveUserRegistration({
+        displayName: trimmed,
+        phoneNumber,
+        email,
+        tgUser: webAppUser,
+      });
     } catch {}
   };
 
@@ -457,6 +480,61 @@ export function SettingsPage({
                   </div>
                 )}
               </div>
+
+              {/* Email row */}
+              <div className="mt-1.5 flex items-center gap-2 text-xs">
+                {isEditingEmail ? (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <input
+                      type="email"
+                      placeholder="បញ្ចូលអ៊ីមែល (e.g. you@gmail.com)"
+                      value={emailInput}
+                      onChange={(e) => setEmailInput(e.target.value)}
+                      className="h-8 w-44 rounded-lg border border-[#383838] bg-[#1a1a1a] px-2 text-xs text-[#f5f5f5] placeholder-[#737373] focus:border-[#f5b400] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={isSavingEmail}
+                      onClick={() => void handleSaveEmail()}
+                      className="flex h-8 items-center gap-1 rounded-lg bg-[#f5b400] px-2.5 text-xs font-bold text-[#121212] hover:bg-[#ffc31f]"
+                    >
+                      {isSavingEmail ? '...' : 'រក្សាទុក'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmailInput(email);
+                        setIsEditingEmail(false);
+                      }}
+                      className="flex h-8 items-center rounded-lg bg-[#2a2a2a] px-2 text-xs text-[#a3a3a3]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5 text-[#d4d4d4]">
+                    <Mail className="h-3.5 w-3.5 text-[#f5b400]" />
+                    <span className="font-mono text-xs">
+                      {email || 'មិនទាន់មានអ៊ីមែល'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setIsEditingEmail(true);
+                      }}
+                      className="text-[11px] text-[#f5b400] hover:underline ml-1"
+                    >
+                      {email ? 'កែប្រែ' : '+ បន្ថែម'}
+                    </button>
+                    {emailSavedNotice && (
+                      <span className="text-[11px] text-emerald-400 font-semibold ml-1">
+                        ✓ បានរក្សាទុក
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -532,7 +610,7 @@ export function SettingsPage({
             className="flex min-h-[44px] w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-xl bg-[#f5b400] px-5 py-2.5 text-xs sm:text-sm font-bold text-[#121212] shadow-md shadow-[#f5b400]/20 transition-all hover:bg-[#ffc31f] active:scale-98 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5b400]"
           >
             <Sparkles className="h-4 w-4" />
-            <span>{isVip ? 'បន្តគម្រោង VIP ($3.00)' : 'ជាវគម្រោង VIP ($3.00)'}</span>
+            <span>{isVip ? 'បន្តគម្រោង VIP (5,000៛)' : 'ជាវគម្រោង VIP (5,000៛)'}</span>
           </button>
         </div>
       </section>
@@ -679,7 +757,7 @@ export function SettingsPage({
               onClick={() => onOpenSubscription('vip_subscription')}
               className="mt-3.5 rounded-xl bg-[#262626] px-3.5 py-1.5 text-xs font-semibold text-[#f5b400] hover:bg-[#303030]"
             >
-              ជាវគម្រោង VIP ឥឡូវនេះ ($3.00)
+              ជាវគម្រោង VIP ឥឡូវនេះ (5,000៛)
             </button>
           </div>
         )}
