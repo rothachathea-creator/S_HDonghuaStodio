@@ -16,16 +16,26 @@ import {
   Mail,
   MessageSquarePlus,
   Phone,
+  Play,
   RefreshCw,
   Send,
   ShieldCheck,
   Sparkles,
+  Trash2,
   User,
   X,
   XCircle,
 } from 'lucide-react';
 import type { UserProfile } from '../utils/vipAccess';
 import { supabaseClient } from '../lib/supabase';
+import {
+  clearWatchHistory,
+  formatDuration,
+  getWatchHistory,
+  removeWatchHistoryItem,
+  toKhmerDigits,
+  type WatchHistoryItem,
+} from '../utils/watchHistory';
 import {
   getPersistentUserId,
   getSavedUserRegistration,
@@ -58,6 +68,7 @@ interface SettingsPageProps {
   tgUser?: TelegramUser | null;
   onOpenSubscription: (planId?: 'vip_subscription' | 'single_movie') => void;
   onNavigateHome: () => void;
+  onResumeMovie?: (item: WatchHistoryItem) => void;
 }
 
 export function SettingsPage({
@@ -65,6 +76,7 @@ export function SettingsPage({
   tgUser = null,
   onOpenSubscription,
   onNavigateHome,
+  onResumeMovie,
 }: SettingsPageProps) {
   // Telegram & persistent user info resolution
   const webAppUser = getTelegramWebApp()?.initDataUnsafe?.user ?? tgUser;
@@ -106,9 +118,22 @@ export function SettingsPage({
   const [payments, setPayments] = useState<PaymentHistoryItem[]>([]);
   const [isLoadingPayments, setIsLoadingPayments] = useState(false);
 
+  // Watch history state
+  const [watchHistoryList, setWatchHistoryList] = useState<WatchHistoryItem[]>(() =>
+    getWatchHistory()
+  );
+
+  useEffect(() => {
+    const handleHistoryUpdate = () => {
+      setWatchHistoryList(getWatchHistory());
+    };
+    window.addEventListener('watch_history_updated', handleHistoryUpdate);
+    return () => window.removeEventListener('watch_history_updated', handleHistoryUpdate);
+  }, []);
+
   // Modal dialog states
   const [activeModal, setActiveModal] = useState<
-    'anime_request' | 'privacy' | 'about' | null
+    'anime_request' | 'privacy' | 'about' | 'watch_history' | null
   >(null);
   const [animeRequestText, setAnimeRequestText] = useState('');
   const [animeRequestSent, setAnimeRequestSent] = useState(false);
@@ -784,6 +809,38 @@ export function SettingsPage({
           </div>
         </div>
 
+        {/* Item: ប្រវត្តិទស្សនា (Watch History) */}
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('light');
+            setActiveModal('watch_history');
+          }}
+          className="flex w-full items-center justify-between p-4 text-left transition-colors hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#f5b400]"
+        >
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#222222] text-[#f5b400]">
+              <Clock className="h-4 w-4" />
+            </div>
+            <div>
+              <span className="text-sm font-semibold text-[#f5f5f5]">
+                ប្រវត្តិទស្សនា (Watch History)
+              </span>
+              <p className="text-xs text-[#8f8f8f]">
+                មើលរឿង និងភាគដែលអ្នកបានទស្សនា
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {watchHistoryList.length > 0 && (
+              <span className="rounded-full bg-[#262626] px-2 py-0.5 text-[10px] font-bold text-[#f5b400]">
+                {toKhmerDigits(watchHistoryList.length)}
+              </span>
+            )}
+            <ChevronRight className="h-4 w-4 text-[#737373]" />
+          </div>
+        </button>
+
         {/* Item: សំណើអេនីមេ */}
         <button
           type="button"
@@ -888,8 +945,166 @@ export function SettingsPage({
       {/* 5. VERSION LABEL AT THE BOTTOM */}
       <div className="pt-2 text-center text-xs text-[#737373]">
         <p className="font-semibold text-[#a3a3a3]">S_H Donghua Studio</p>
-        <p className="mt-0.5 font-mono text-[11px]">កំណែទម្រង់ v1.0.7</p>
+        <p className="mt-0.5 font-mono text-[11px]">កំណែទម្រង់ v1.0.8</p>
       </div>
+
+      {/* MODAL: Watch History */}
+      {activeModal === 'watch_history' && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setActiveModal(null)}
+        >
+          <div
+            className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[#333333] bg-[#1a1a1a] text-[#f5f5f5] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-[#2a2a2a] px-5 py-4">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#f5b400]">
+                <Clock className="h-4 w-4" />
+                <span>ប្រវត្តិទស្សនា ({toKhmerDigits(watchHistoryList.length)})</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {watchHistoryList.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('medium');
+                      clearWatchHistory();
+                      setWatchHistoryList([]);
+                    }}
+                    className="flex items-center gap-1 rounded-lg bg-red-500/10 border border-red-500/30 px-2 py-1 text-xs font-semibold text-red-300 hover:bg-red-500/20"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span>សម្អាតទាំងអស់</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveModal(null)}
+                  className="rounded-lg p-1 text-[#a3a3a3] hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* List Body */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+              {watchHistoryList.length === 0 ? (
+                <div className="py-12 text-center text-[#8f8f8f]">
+                  <Clock className="h-10 w-10 mx-auto mb-2 text-[#444]" />
+                  <p className="text-sm font-medium text-[#d4d4d4]">
+                    មិនទាន់មានប្រវត្តិទស្សនាទេ
+                  </p>
+                  <p className="mt-1 text-xs text-[#737373]">
+                    រាល់ភាពយន្ត និងភាគដែលអ្នកទស្សនានឹងត្រូវបានកត់ត្រានៅទីនេះ។
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveModal(null);
+                      onNavigateHome();
+                    }}
+                    className="mt-4 rounded-xl bg-[#262626] px-4 py-2 text-xs font-bold text-[#f5b400] hover:bg-[#333]"
+                  >
+                    ទៅកាន់ទំព័រដើម
+                  </button>
+                </div>
+              ) : (
+                watchHistoryList.map((item) => {
+                  const percent = Math.min(100, Math.max(2, item.percent));
+                  return (
+                    <div
+                      key={`${item.movieId}-${item.episodeId}`}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-[#262626] bg-[#141414] p-3 transition-colors hover:border-[#383838]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        {/* Thumbnail with progress bar */}
+                        <div className="relative h-14 w-20 shrink-0 overflow-hidden rounded-lg bg-[#222]">
+                          <img
+                            src={item.posterUrl}
+                            alt={item.movieTitle}
+                            className="h-full w-full object-cover"
+                          />
+                          <div className="absolute inset-x-0 bottom-0 h-1 bg-black/60">
+                            <div
+                              className="h-full bg-[#f5b400]"
+                              style={{ width: `${percent}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Title and Episode */}
+                        <div className="min-w-0 flex-1">
+                          <h4 className="truncate text-xs font-bold text-[#f5f5f5] sm:text-sm">
+                            {item.movieTitle}
+                          </h4>
+                          <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[#a3a3a3]">
+                            <span className="font-semibold text-[#f5b400]">
+                              ភាគ {toKhmerDigits(item.episodeNumber)}
+                            </span>
+                            <span>·</span>
+                            <span>{toKhmerDigits(item.percent)}%</span>
+                            <span>·</span>
+                            <span>
+                              {formatDuration(item.progressSeconds)} / {formatDuration(item.durationSeconds)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Action buttons */}
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            setActiveModal(null);
+                            if (onResumeMovie) {
+                              onResumeMovie(item);
+                            } else {
+                              onNavigateHome();
+                            }
+                          }}
+                          className="flex items-center gap-1 rounded-lg bg-[#f5b400] px-3 py-1.5 text-xs font-bold text-[#121212] hover:bg-[#ffc31f]"
+                          title="បន្តទស្សនាភាគនេះ"
+                        >
+                          <Play className="h-3 w-3 fill-current" />
+                          <span>បន្ត</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            removeWatchHistoryItem(item.movieId, item.episodeId);
+                            setWatchHistoryList((prev) =>
+                              prev.filter(
+                                (x) =>
+                                  !(
+                                    String(x.movieId) === String(item.movieId) &&
+                                    String(x.episodeId) === String(item.episodeId)
+                                  )
+                              )
+                            );
+                          }}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#222] text-[#8f8f8f] hover:bg-red-500/20 hover:text-red-400"
+                          title="លុបចេញពីប្រវត្តិ"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL: Anime Request */}
       {activeModal === 'anime_request' && (
