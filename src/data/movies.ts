@@ -7,6 +7,7 @@ export interface Episode {
   telegram_message_id: number | null;
   is_vip: boolean;
   created_at: string;
+  video_url?: string | null;
 }
 
 export interface Movie {
