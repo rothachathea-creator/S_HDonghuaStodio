@@ -1,21 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
   Crown,
   Download,
   Film,
   Loader2,
-  Maximize2,
-  QrCode,
   Sparkles,
   X,
 } from 'lucide-react';
-import khqrImage from '../assets/images/khqr.png';
-import khqrFullImage from '../assets/images/khqr-full.jpg';
+import localPhotoKhqr from '../assets/images/photo_2026-12-28_21-32-17.jpg';
 import type { Movie } from '../data/movies';
 import { supabaseClient } from '../lib/supabase';
 import {
@@ -25,8 +23,12 @@ import {
   type TelegramUser,
 } from '../types/telegram';
 
+export const REAL_KHQR_IMAGE_URL =
+  'https://hvhjgseehxdmbmkmwuvu.supabase.co/storage/v1/object/sign/KHQR%20ABA/photo_2026-12-28_21-32-17.jpg?token=eyJraWQiOiIxZjYwN2EzMC1iMzkwLTQyYzQtODE4ZS03YTk4YTg2YjM2ZTMiLCJhbGciOiJFUzI1NiJ9.eyJ1cmwiOiJLSFFSIEFCQS9waG90b18yMDI2LTEyLTI4XzIxLTMyLTE3LmpwZyIsInNjb3BlIjoiZG93bmxvYWQiLCJpYXQiOjE3OTg0NzI1OTksImV4cCI6MTgzMDAwODU5OX0.F7tEyr5StdvjIPCb51VQSH26MqvMqov4IqdQ3IaFW7-3Oz7pn2TQ8qQKxA2dUJvSGnuEew6TKDjCRL0BPkte5A';
+
 export interface PaymentPlan {
-  id: 'vip_monthly' | 'single_movie';
+  id: 'vip_subscription' | 'single_movie';
+  plan_type: 'vip_subscription' | 'single_movie';
   title: string;
   subtitle: string;
   currency: 'USD' | 'KHR';
@@ -38,25 +40,21 @@ export interface PaymentPlan {
 }
 
 export const PAYMENT_DETAILS = {
-  accountName: 'SOKHORN TENG (ABA KHQR)',
+  accountName: 'SOKHORN TENG',
   displayName: 'SOKHORN TENG',
   khrAccount: '012 509 856',
   usdAccount: '086 795 995',
-  khqrImageUrl:
-    (import.meta.env.VITE_KHQR_IMAGE_URL as string | undefined) ||
-    khqrImage,
-  khqrFullImageUrl:
-    (import.meta.env.VITE_KHQR_FULL_IMAGE_URL as string | undefined) ||
-    khqrFullImage,
+  khqrImageUrl: REAL_KHQR_IMAGE_URL,
 };
 
 export const PAYMENT_PLANS: PaymentPlan[] = [
   {
-    id: 'vip_monthly',
+    id: 'vip_subscription',
+    plan_type: 'vip_subscription',
     title: 'ជាវគម្រោងសមាជិក (VIP)',
-    subtitle: '$1.25 / 30 ថ្ងៃ',
+    subtitle: '$3.00 / 30 ថ្ងៃ',
     currency: 'USD',
-    amount: 1.25,
+    amount: 3.0,
     duration_days: 30,
     badge: 'ពេញនិយម',
     description: 'ទស្សនាភាពយន្ត VIP ទាំងអស់គ្មានដែនកំណត់រយៈពេល 30 ថ្ងៃ',
@@ -69,6 +67,7 @@ export const PAYMENT_PLANS: PaymentPlan[] = [
   },
   {
     id: 'single_movie',
+    plan_type: 'single_movie',
     title: 'ទិញរឿងមួយចប់ (រឿងដុំ)',
     subtitle: '5,000៛',
     currency: 'KHR',
@@ -89,8 +88,10 @@ interface SubscriptionModalProps {
   isOpen: boolean;
   onClose: () => void;
   movieContext?: Movie | null;
-  defaultPlanId?: 'vip_monthly' | 'single_movie' | null;
+  defaultPlanId?: 'vip_subscription' | 'single_movie' | 'vip_monthly' | null;
   onPaymentSuccess?: (plan: PaymentPlan) => void;
+  onNavigateToSettings?: () => void;
+  onNavigateHome?: () => void;
 }
 
 type ModalStep = 'select_plan' | 'khqr_payment' | 'confirmed';
@@ -101,33 +102,31 @@ export function SubscriptionModal({
   movieContext = null,
   defaultPlanId = null,
   onPaymentSuccess,
+  onNavigateToSettings,
+  onNavigateHome,
 }: SubscriptionModalProps) {
   const [step, setStep] = useState<ModalStep>('select_plan');
   const [selectedPlan, setSelectedPlan] = useState<PaymentPlan>(PAYMENT_PLANS[0]);
   const [copiedType, setCopiedType] = useState<'khr' | 'usd' | null>(null);
-  const [timeLeft, setTimeLeft] = useState<number>(120); // 2-minute countdown timer (120 seconds)
+  const [timeLeft, setTimeLeft] = useState<number>(120); // 2-minute countdown timer (120s)
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [confirmedTime, setConfirmedTime] = useState<string>('');
-  const [qrViewMode, setQrViewMode] = useState<'focused' | 'full'>('focused');
-  const [isZoomed, setIsZoomed] = useState<boolean>(false);
+  const [orderReferenceId, setOrderReferenceId] = useState<string>('');
 
-  const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  // Initialize or reset modal state when opened
+  // Reset or initialize modal state
   useEffect(() => {
     if (!isOpen) {
       setStep('select_plan');
       setTimeLeft(120);
       setIsSubmitting(false);
       setErrorMessage(null);
-      setQrViewMode('focused');
-      setIsZoomed(false);
       return;
     }
 
     if (defaultPlanId) {
-      const found = PAYMENT_PLANS.find((p) => p.id === defaultPlanId);
+      const normalizedId =
+        defaultPlanId === 'vip_monthly' ? 'vip_subscription' : defaultPlanId;
+      const found = PAYMENT_PLANS.find((p) => p.id === normalizedId);
       if (found) {
         setSelectedPlan(found);
         setStep('khqr_payment');
@@ -138,7 +137,7 @@ export function SubscriptionModal({
     setTimeLeft(120);
   }, [isOpen, defaultPlanId]);
 
-  // 2-minute countdown timer for KHQR payment step
+  // 2-minute countdown timer for KHQR step
   useEffect(() => {
     if (!isOpen || step !== 'khqr_payment') return;
 
@@ -173,7 +172,6 @@ export function SubscriptionModal({
       setCopiedType(type);
       window.setTimeout(() => setCopiedType(null), 2500);
     } catch {
-      // Fallback
       setCopiedType(type);
       window.setTimeout(() => setCopiedType(null), 2500);
     }
@@ -191,171 +189,33 @@ export function SubscriptionModal({
     setTimeLeft(120);
   };
 
-  // Generate downloadable QR card canvas or download real ABA KHQR image
+  // Download the real KHQR image
   const handleDownloadQr = async () => {
     triggerHaptic('medium');
+    const fileName = `ABA_KHQR_${PAYMENT_DETAILS.displayName}_${selectedPlan.amount}.jpg`;
 
-    const downloadUrl =
-      qrViewMode === 'focused'
-        ? (PAYMENT_DETAILS.khqrImageUrl || PAYMENT_DETAILS.khqrFullImageUrl)
-        : (PAYMENT_DETAILS.khqrFullImageUrl || PAYMENT_DETAILS.khqrImageUrl);
-
-    const isCustomUrl =
-      Boolean(downloadUrl) &&
-      downloadUrl.trim() !== '' &&
-      downloadUrl.trim() !== '[PASTE_YOUR_KHQR_URL_HERE]';
-
-    if (isCustomUrl) {
-      const fileName =
-        qrViewMode === 'focused'
-          ? `ABA_KHQR_${PAYMENT_DETAILS.displayName}_QR_${selectedPlan.amount}.png`
-          : `ABA_KHQR_${PAYMENT_DETAILS.displayName}_Full_${selectedPlan.amount}.jpg`;
-
-      try {
-        const response = await fetch(downloadUrl);
-        const blob = await response.blob();
-        const blobUrl = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.download = fileName;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
-        return;
-      } catch {
-        // Fallback for non-fetchable urls
-        const link = document.createElement('a');
-        link.href = downloadUrl;
-        link.target = '_blank';
-        link.download = fileName;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        return;
-      }
+    try {
+      const response = await fetch(REAL_KHQR_IMAGE_URL);
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+    } catch {
+      // Direct link fallback
+      const link = document.createElement('a');
+      link.href = REAL_KHQR_IMAGE_URL;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
     }
-
-    // Otherwise, generate a clean ABA KHQR image on canvas and download
-    const canvas = document.createElement('canvas');
-    canvas.width = 600;
-    canvas.height = 760;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    // Background
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, 600, 760);
-
-    // ABA Brand Header
-    ctx.fillStyle = '#003E5C';
-    ctx.fillRect(0, 0, 600, 110);
-
-    // Header Red Accent (KHQR Ribbon)
-    ctx.fillStyle = '#E1251B';
-    ctx.fillRect(0, 106, 600, 8);
-
-    // ABA Text Logo
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 34px sans-serif';
-    ctx.fillText("ABA' PAY", 40, 68);
-
-    // KHQR Tag
-    ctx.fillStyle = '#E1251B';
-    ctx.beginPath();
-    ctx.roundRect(460, 35, 100, 44, 8);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 20px sans-serif';
-    ctx.fillText('KHQR', 480, 64);
-
-    // Merchant / Account Name
-    ctx.fillStyle = '#111827';
-    ctx.font = 'bold 26px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(PAYMENT_DETAILS.displayName, 300, 175);
-
-    // Amount Display
-    ctx.fillStyle = '#E1251B';
-    ctx.font = 'bold 38px sans-serif';
-    ctx.fillText(formattedAmount, 300, 225);
-
-    ctx.fillStyle = '#6B7280';
-    ctx.font = '16px sans-serif';
-    ctx.fillText(selectedPlan.title, 300, 255);
-
-    // Draw stylized QR Frame
-    ctx.fillStyle = '#F9FAFB';
-    ctx.beginPath();
-    ctx.roundRect(140, 280, 320, 320, 16);
-    ctx.fill();
-    ctx.strokeStyle = '#E5E7EB';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Draw QR pattern simulation with finder patterns
-    ctx.fillStyle = '#111827';
-    const drawFinder = (x: number, y: number) => {
-      ctx.fillRect(x, y, 64, 64);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(x + 10, y + 10, 44, 44);
-      ctx.fillStyle = '#111827';
-      ctx.fillRect(x + 20, y + 20, 24, 24);
-    };
-
-    drawFinder(170, 310);
-    drawFinder(366, 310);
-    drawFinder(170, 506);
-
-    // Central KHQR Bakong Heart Symbol
-    ctx.fillStyle = '#E1251B';
-    ctx.beginPath();
-    ctx.roundRect(275, 415, 50, 50, 10);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 12px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('KHQR', 300, 445);
-
-    // Random QR modules for authentic visual representation
-    ctx.fillStyle = '#1F2937';
-    for (let row = 0; row < 18; row++) {
-      for (let col = 0; col < 18; col++) {
-        const px = 180 + col * 13.5;
-        const py = 320 + row * 13.5;
-        // Skip corner finder areas and center emblem
-        if (
-          (px < 240 && py < 380) ||
-          (px > 350 && py < 380) ||
-          (px < 240 && py > 490) ||
-          (px > 265 && px < 335 && py > 405 && py < 475)
-        ) {
-          continue;
-        }
-        if ((row * 7 + col * 13 + row * col) % 3 === 0) {
-          ctx.fillRect(px, py, 11, 11);
-        }
-      }
-    }
-
-    // Accounts section
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#374151';
-    ctx.font = '15px sans-serif';
-    ctx.fillText(`KHR: ${PAYMENT_DETAILS.khrAccount}   |   USD: ${PAYMENT_DETAILS.usdAccount}`, 300, 640);
-
-    // Footer instruction
-    ctx.fillStyle = '#9CA3AF';
-    ctx.font = '14px sans-serif';
-    ctx.fillText('ស្កេនទូទាត់ជាមួយគ្រប់កម្មវិធីធនាគារ (Bakong, ABA...)', 300, 680);
-
-    // Trigger download
-    const link = document.createElement('a');
-    link.download = `ABA_KHQR_${PAYMENT_DETAILS.displayName}_${selectedPlan.amount}.png`;
-    link.href = canvas.toDataURL('image/png');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
   };
 
   // Submit payment confirmation
@@ -368,20 +228,25 @@ export function SubscriptionModal({
     const tg = getTelegramWebApp();
     const tgUser: TelegramUser | null = tg?.initDataUnsafe?.user ?? null;
     const nowIso = new Date().toISOString();
+    const refId = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+    setOrderReferenceId(refId);
 
     const paymentRecord = {
       telegram_id: tgUser?.id ? String(tgUser.id) : null,
-      plan_type: selectedPlan.id,
+      plan_type: selectedPlan.plan_type,
+      movie_id:
+        selectedPlan.plan_type === 'single_movie' && movieContext?.id
+          ? String(movieContext.id)
+          : null,
       amount: selectedPlan.amount,
       currency: selectedPlan.currency,
       duration_days: selectedPlan.duration_days,
-      movie_id: movieContext?.id ? String(movieContext.id) : null,
       status: 'pending',
       payment_method: 'KHQR',
       created_at: nowIso,
     };
 
-    // 1. Record pending payment in Supabase payments table
+    // 1. Insert (or update) a row in Supabase payments
     if (supabaseClient) {
       try {
         const { error } = await supabaseClient
@@ -390,27 +255,32 @@ export function SubscriptionModal({
 
         if (error) {
           console.warn('Supabase payments insert warning:', error);
-          // If RLS or permission error occurs, we still preserve the pending state in localStorage
         }
       } catch (err) {
         console.warn('Supabase payments insert error:', err);
       }
     }
 
-    // 2. Persist in local storage so the Telegram Mini App remembers the pending payment state
+    // 2. Persist in local storage so payment appears instantly in Payment History
     try {
       const storedRaw = localStorage.getItem('khmer_movie_pending_payments');
       const stored = storedRaw ? (JSON.parse(storedRaw) as unknown[]) : [];
-      stored.push({
+      stored.unshift({
         ...paymentRecord,
-        id: `pending_${Date.now()}`,
+        id: refId,
+        movie_title: movieContext?.title ?? null,
       });
-      localStorage.setItem('khmer_movie_pending_payments', JSON.stringify(stored));
+      localStorage.setItem(
+        'khmer_movie_pending_payments',
+        JSON.stringify(stored)
+      );
+      // Dispatch custom event so SettingsPage updates immediately
+      window.dispatchEvent(new Event('payment_updated'));
     } catch {
-      // Ignore local storage quota errors
+      // Ignore quota error
     }
 
-    // 3. Notify the admin via Netlify Function /.netlify/functions/notify-payment
+    // 3. Call /.netlify/functions/notify-payment silently in try/catch
     try {
       await fetch('/.netlify/functions/notify-payment', {
         method: 'POST',
@@ -437,15 +307,13 @@ export function SubscriptionModal({
         }),
       });
     } catch (err) {
-      console.warn('notify-payment call warning:', err);
+      console.warn('notify-payment call error caught silently:', err);
     }
 
     setIsSubmitting(false);
-    setConfirmedTime(new Date().toLocaleTimeString('km-KH'));
     setStep('confirmed');
 
-    // Notify user via Telegram Alert or in-app
-    showTelegramAlert('សូមរង់ចាំ Admin ត្រួតពិនិត្យ និងបើកសិទ្ធិជូន');
+    showTelegramAlert('បានបញ្ជូនការបញ្ជាក់រួចរាល់! សូមរង់ចាំ Admin ត្រួតពិនិត្យ។');
 
     if (onPaymentSuccess) {
       onPaymentSuccess(selectedPlan);
@@ -453,11 +321,6 @@ export function SubscriptionModal({
   };
 
   if (!isOpen) return null;
-
-  const rawUrl = PAYMENT_DETAILS.khqrImageUrl?.trim() || '';
-  const hasValidCustomImageUrl =
-    rawUrl !== '' &&
-    rawUrl !== '[PASTE_YOUR_KHQR_URL_HERE]';
 
   return (
     <div
@@ -495,14 +358,14 @@ export function SubscriptionModal({
                 id="subscription-modal-title"
                 className="text-base font-bold text-[#f5f5f5] sm:text-lg"
               >
-                {step === 'select_plan' && 'ជ្រើសរើសគម្រោងសមាជិក'}
+                {step === 'select_plan' && 'ជ្រើសរើសគម្រោង'}
                 {step === 'khqr_payment' && 'ការទូទាត់តាម ABA KHQR'}
-                {step === 'confirmed' && 'បានកត់ត្រាការបង់ប្រាក់'}
+                {step === 'confirmed' && 'បានបញ្ជូនការបញ្ជាក់រួចរាល់!'}
               </h2>
               <p className="text-xs text-[#a3a3a3]">
                 {step === 'select_plan' && 'ទស្សនាភាពយន្ត និងរឿងដុំគ្រប់ភាគច្បាស់កម្រិតខ្ពស់'}
                 {step === 'khqr_payment' && 'ស្កេនទូទាត់ភ្លាមៗជាមួយ ABA ឬ Bakong'}
-                {step === 'confirmed' && 'ស្ថានភាពរង់ចាំការត្រួតពិនិត្យ (Pending)'}
+                {step === 'confirmed' && 'ស្ថានភាពកំពុងរង់ចាំត្រួតពិនិត្យ (Pending)'}
               </p>
             </div>
           </div>
@@ -580,7 +443,9 @@ export function SubscriptionModal({
 
                       <div className="mt-3 flex items-baseline gap-2">
                         <span className="text-2xl font-extrabold text-[#f5b400]">
-                          {plan.currency === 'USD' ? `$${plan.amount.toFixed(2)}` : `${plan.amount.toLocaleString()}៛`}
+                          {plan.currency === 'USD'
+                            ? `$${plan.amount.toFixed(2)}`
+                            : `${plan.amount.toLocaleString()}៛`}
                         </span>
                         {plan.duration_days && (
                           <span className="text-xs text-[#8f8f8f]">/ 30 ថ្ងៃ</span>
@@ -609,7 +474,12 @@ export function SubscriptionModal({
                               : 'bg-[#292929] text-[#f5f5f5] hover:bg-[#333333]'
                           }`}
                         >
-                          <span>បន្តទៅទូទាត់ {plan.currency === 'USD' ? `$${plan.amount.toFixed(2)}` : `${plan.amount.toLocaleString()}៛`}</span>
+                          <span>
+                            បន្តទៅទូទាត់{' '}
+                            {plan.currency === 'USD'
+                              ? `$${plan.amount.toFixed(2)}`
+                              : `${plan.amount.toLocaleString()}៛`}
+                          </span>
                         </button>
                       </div>
                     </div>
@@ -623,8 +493,8 @@ export function SubscriptionModal({
           {step === 'khqr_payment' && (
             <div className="space-y-4">
               {/* Amount to pay clearly above QR code */}
-              <div className="rounded-2xl border border-[#f5b400]/30 bg-gradient-to-b from-[#251e12] to-[#1c1812] p-4 text-center shadow-lg">
-                <span className="text-xs font-medium text-[#c4a15a]">
+              <div className="rounded-2xl border border-[#f5b400]/40 bg-gradient-to-b from-[#281f12] via-[#201a11] to-[#17140e] p-4 text-center shadow-lg">
+                <span className="text-xs font-semibold text-[#f5b400]">
                   ចំនួនទឹកប្រាក់ត្រូវបង់ ({selectedPlan.title})
                 </span>
                 <div className="mt-1 flex items-center justify-center gap-1.5">
@@ -632,9 +502,12 @@ export function SubscriptionModal({
                     {formattedAmount}
                   </span>
                 </div>
-                {movieContext && selectedPlan.id === 'single_movie' && (
+                {movieContext && selectedPlan.plan_type === 'single_movie' && (
                   <p className="mt-1 truncate text-xs text-[#d4d4d4]">
-                    សម្រាប់រឿង៖ <span className="font-semibold text-white">{movieContext.title}</span>
+                    សម្រាប់រឿង៖{' '}
+                    <span className="font-semibold text-white">
+                      {movieContext.title}
+                    </span>
                   </p>
                 )}
               </div>
@@ -643,9 +516,13 @@ export function SubscriptionModal({
               <div className="flex items-center justify-between rounded-xl border border-[#2a2a2a] bg-[#1a1a1a] px-3.5 py-2.5">
                 <div className="flex items-center gap-2">
                   <Clock
-                    className={`h-4 w-4 ${timeLeft <= 30 ? 'animate-pulse text-red-400' : 'text-[#f5b400]'}`}
+                    className={`h-4 w-4 ${
+                      timeLeft <= 30 ? 'animate-pulse text-red-400' : 'text-[#f5b400]'
+                    }`}
                   />
-                  <span className="text-xs text-[#a3a3a3]">សុពលភាពស្កេនទូទាត់៖</span>
+                  <span className="text-xs text-[#a3a3a3]">
+                    សុពលភាពស្កេនទូទាត់៖
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span
@@ -667,171 +544,27 @@ export function SubscriptionModal({
                 </div>
               </div>
 
-              {/* ABA KHQR Card Display */}
-              <div className="overflow-hidden rounded-2xl border border-[#333333] bg-[#ffffff] text-[#121212] shadow-xl">
-                {/* ABA Red KHQR Header */}
-                <div className="bg-[#003E5C] px-3.5 sm:px-4 py-3 flex items-center justify-between text-white border-b-4 border-[#E1251B]">
-                  <div className="flex items-center gap-2">
-                    <span className="text-base sm:text-lg font-black tracking-wider">ABA' PAY</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 sm:gap-2">
-                    {/* View Switcher: QR Code vs Full Poster */}
-                    <div className="flex items-center rounded-lg bg-black/25 p-0.5 text-[11px] font-semibold text-white/90">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('light');
-                          setQrViewMode('focused');
-                        }}
-                        className={`flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors ${
-                          qrViewMode === 'focused'
-                            ? 'bg-[#f5b400] text-[#121212] shadow-xs'
-                            : 'text-white/80 hover:text-white'
-                        }`}
-                      >
-                        <QrCode className="h-3 w-3" />
-                        <span>QR កូដ</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('light');
-                          setQrViewMode('full');
-                        }}
-                        className={`flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors ${
-                          qrViewMode === 'full'
-                            ? 'bg-[#f5b400] text-[#121212] shadow-xs'
-                            : 'text-white/80 hover:text-white'
-                        }`}
-                      >
-                        <span>ផ្ទាំង ABA ពេញ</span>
-                      </button>
-                    </div>
+              {/* Real ABA KHQR Image Display */}
+              <div className="overflow-hidden rounded-2xl border border-[#333333] bg-[#ffffff] p-4 text-center shadow-xl">
+                <p className="text-xs font-bold text-[#111827] mb-2 tracking-wide uppercase">
+                  ABA' PAY · KHQR
+                </p>
 
-                    <div className="rounded bg-[#E1251B] px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-xs font-bold tracking-widest text-white shadow-sm">
-                      KHQR
-                    </div>
-                  </div>
+                {/* Real KHQR Image requested by user */}
+                <div className="my-1 flex items-center justify-center">
+                  <img
+                    src={REAL_KHQR_IMAGE_URL}
+                    alt="ABA KHQR"
+                    className="w-full max-w-[260px] mx-auto rounded-xl object-contain"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = localPhotoKhqr;
+                    }}
+                  />
                 </div>
 
-                {/* Card Inner */}
-                <div className="p-4 sm:p-5 flex flex-col items-center text-center">
-                  {/* Account Name */}
-                  <h4 className="text-base sm:text-lg font-extrabold text-[#111827]">
-                    {PAYMENT_DETAILS.displayName}
-                  </h4>
-                  <span className="mt-0.5 text-xs font-medium text-gray-500">
-                    {PAYMENT_DETAILS.accountName}
-                  </span>
-
-                  {/* QR Image Area */}
-                  <div className="mt-3 flex items-center justify-center rounded-2xl border border-gray-200 bg-gray-50 p-2 sm:p-3 shadow-inner max-w-full">
-                    {hasValidCustomImageUrl ? (
-                      qrViewMode === 'focused' ? (
-                        <div
-                          className="group relative cursor-pointer"
-                          onClick={() => {
-                            triggerHaptic('light');
-                            setIsZoomed(true);
-                          }}
-                          title="ចុចដើម្បីពង្រីក"
-                        >
-                          <img
-                            src={PAYMENT_DETAILS.khqrImageUrl}
-                            alt="ABA KHQR - SOKHORN TENG"
-                            className="h-56 w-56 sm:h-60 sm:w-60 object-contain rounded-xl bg-white p-1.5 shadow-sm transition-transform duration-150 group-hover:scale-102"
-                          />
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              triggerHaptic('light');
-                              setIsZoomed(true);
-                            }}
-                            className="absolute bottom-2 right-2 flex items-center gap-1 rounded-lg bg-black/75 px-2 py-1 text-[11px] font-medium text-white shadow-md backdrop-blur-xs transition hover:bg-black"
-                            aria-label="ពង្រីក QR"
-                          >
-                            <Maximize2 className="h-3 w-3 text-[#f5b400]" />
-                            <span>ពង្រីក</span>
-                          </button>
-                        </div>
-                      ) : (
-                        <div
-                          className="group relative cursor-pointer flex justify-center"
-                          onClick={() => {
-                            triggerHaptic('light');
-                            setIsZoomed(true);
-                          }}
-                          title="ចុចដើម្បីពង្រីក"
-                        >
-                          <img
-                            src={PAYMENT_DETAILS.khqrFullImageUrl}
-                            alt="ABA Bank KHQR Standee - SOKHORN TENG"
-                            className="max-h-72 w-auto object-contain rounded-xl shadow-md transition-transform duration-150 group-hover:scale-102"
-                          />
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              triggerHaptic('light');
-                              setIsZoomed(true);
-                            }}
-                            className="absolute bottom-2 right-2 flex items-center gap-1 rounded-lg bg-black/75 px-2 py-1 text-[11px] font-medium text-white shadow-md backdrop-blur-xs transition hover:bg-black"
-                            aria-label="ពង្រីកផ្ទាំងពេញ"
-                          >
-                            <Maximize2 className="h-3 w-3 text-[#f5b400]" />
-                            <span>ពង្រីក</span>
-                          </button>
-                        </div>
-                      )
-                    ) : (
-                      /* High Quality Visual Authentic KHQR Pattern with Bakong Center */
-                      <div className="relative flex h-52 w-52 flex-col items-center justify-center rounded-xl bg-white p-2 border border-gray-200 shadow-sm">
-                        {/* Finder corners */}
-                        <div className="absolute top-2 left-2 h-11 w-11 rounded-md border-4 border-[#111827] flex items-center justify-center">
-                          <div className="h-5 w-5 bg-[#111827] rounded-sm" />
-                        </div>
-                        <div className="absolute top-2 right-2 h-11 w-11 rounded-md border-4 border-[#111827] flex items-center justify-center">
-                          <div className="h-5 w-5 bg-[#111827] rounded-sm" />
-                        </div>
-                        <div className="absolute bottom-2 left-2 h-11 w-11 rounded-md border-4 border-[#111827] flex items-center justify-center">
-                          <div className="h-5 w-5 bg-[#111827] rounded-sm" />
-                        </div>
-
-                        {/* Geometric QR simulation */}
-                        <div className="grid grid-cols-12 gap-1 opacity-80">
-                          {Array.from({ length: 144 }).map((_, i) => {
-                            // Leave finder corners and center clear
-                            const row = Math.floor(i / 12);
-                            const col = i % 12;
-                            const isCorner =
-                              (row < 4 && col < 4) ||
-                              (row < 4 && col > 7) ||
-                              (row > 7 && col < 4);
-                            const isCenter = row >= 4 && row <= 7 && col >= 4 && col <= 7;
-                            if (isCorner || isCenter) return <div key={i} className="h-2 w-2" />;
-                            const fill = (row * 3 + col * 5 + i) % 2 === 0;
-                            return (
-                              <div
-                                key={i}
-                                className={`h-2 w-2 rounded-xs ${fill ? 'bg-[#111827]' : 'bg-transparent'}`}
-                              />
-                            );
-                          })}
-                        </div>
-
-                        {/* Bakong KHQR Center Emblem */}
-                        <div className="absolute inset-0 m-auto flex h-10 w-10 items-center justify-center rounded-lg bg-[#E1251B] text-white shadow-md">
-                          <span className="text-[10px] font-black tracking-tighter">KHQR</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <p className="mt-2.5 text-[11px] text-gray-500 font-medium">
-                    ស្កេនទូទាត់ជាមួយគ្រប់កម្មវិធីធនាគារ (ABA, Bakong, ACLEDA, Wing...)
-                  </p>
-                </div>
+                <p className="mt-2.5 text-[11px] text-gray-500 font-medium">
+                  ស្កេនទូទាត់ជាមួយគ្រប់កម្មវិធីធនាគារ (ABA, Bakong, ACLEDA, Wing...)
+                </p>
               </div>
 
               {/* Account Numbers with Copy Buttons */}
@@ -843,7 +576,7 @@ export function SubscriptionModal({
                 {/* Account Name */}
                 <div className="flex items-center justify-between border-b border-[#262626] pb-2 text-xs">
                   <span className="text-[#8f8f8f]">ឈ្មោះគណនី៖</span>
-                  <span className="font-semibold text-[#f5f5f5]">
+                  <span className="font-bold text-[#f5f5f5]">
                     {PAYMENT_DETAILS.accountName}
                   </span>
                 </div>
@@ -857,14 +590,18 @@ export function SubscriptionModal({
                   }`}
                 >
                   <div>
-                    <span className="text-[11px] font-medium text-[#a3a3a3]">គណនី USD៖ </span>
+                    <span className="text-[11px] font-medium text-[#a3a3a3]">
+                      គណនី USD៖{' '}
+                    </span>
                     <span className="font-mono text-sm font-bold text-[#f5f5f5]">
                       {PAYMENT_DETAILS.usdAccount}
                     </span>
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleCopyAccount('usd', PAYMENT_DETAILS.usdAccount)}
+                    onClick={() =>
+                      handleCopyAccount('usd', PAYMENT_DETAILS.usdAccount)
+                    }
                     className="flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#2e2e2e] px-2.5 text-xs font-semibold text-[#f5f5f5] hover:bg-[#383838]"
                   >
                     {copiedType === 'usd' ? (
@@ -890,14 +627,18 @@ export function SubscriptionModal({
                   }`}
                 >
                   <div>
-                    <span className="text-[11px] font-medium text-[#a3a3a3]">គណនី KHR៖ </span>
+                    <span className="text-[11px] font-medium text-[#a3a3a3]">
+                      គណនី KHR៖{' '}
+                    </span>
                     <span className="font-mono text-sm font-bold text-[#f5f5f5]">
                       {PAYMENT_DETAILS.khrAccount}
                     </span>
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleCopyAccount('khr', PAYMENT_DETAILS.khrAccount)}
+                    onClick={() =>
+                      handleCopyAccount('khr', PAYMENT_DETAILS.khrAccount)
+                    }
                     className="flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#2e2e2e] px-2.5 text-xs font-semibold text-[#f5f5f5] hover:bg-[#383838]"
                   >
                     {copiedType === 'khr' ? (
@@ -915,7 +656,7 @@ export function SubscriptionModal({
                 </div>
               </div>
 
-              {/* Action Buttons: Download QR, Confirm Payment, Cancel */}
+              {/* Action Buttons: Confirm Payment, Download QR, Cancel */}
               <div className="space-y-2.5 pt-1">
                 {/* 1. Confirm Payment Button */}
                 <button
@@ -959,139 +700,110 @@ export function SubscriptionModal({
             </div>
           )}
 
-          {/* STEP 3: Confirmed State */}
+          {/* STEP 3: SUCCESS / PENDING CONFIRMATION SCREEN */}
           {step === 'confirmed' && (
-            <div className="py-2 text-center space-y-5">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
+            <div className="py-2 text-center space-y-5 animate-fadeIn">
+              {/* Green checkmark / clock icon */}
+              <div className="relative mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/15 border-2 border-emerald-500/40 text-emerald-400 shadow-lg shadow-emerald-500/10">
                 <Check className="h-8 w-8 stroke-[3]" />
+                <div className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-[#181818] border border-amber-400 text-amber-400">
+                  <Clock className="h-3.5 w-3.5" />
+                </div>
               </div>
 
               <div>
-                <h3 className="text-xl font-bold text-[#f5f5f5]">
-                  សូមរង់ចាំ Admin ត្រួតពិនិត្យ និងបើកសិទ្ធិជូន
+                <h3 className="text-xl font-extrabold text-[#f5f5f5]">
+                  បានបញ្ជូនការបញ្ជាក់រួចរាល់!
                 </h3>
-                <p className="mt-2 text-xs sm:text-sm leading-relaxed text-[#b3b3b3] max-w-sm mx-auto">
-                  យើងបានកត់ត្រាសំណើបង់ប្រាក់របស់អ្នកក្នុងប្រព័ន្ធរួចរាល់។ Admin នឹងផ្ទៀងផ្ទាត់ប្រតិបត្តិការ ABA KHQR និងបើកសិទ្ធិជូនអ្នកក្នុងពេលឆាប់ៗនេះ។
+                <p className="mt-2 text-xs sm:text-sm leading-relaxed text-[#c4c4c4] max-w-sm mx-auto">
+                  សូមរង់ចាំ Admin ត្រួតពិនិត្យប្រតិបត្តិការ ABA KHQR និងបើកសិទ្ធិជូនក្នុងពេលឆាប់ៗ។
                 </p>
               </div>
 
-              {/* Payment Summary Box */}
-              <div className="rounded-2xl border border-[#2c2c2c] bg-[#1a1a1a] p-4 text-left text-xs space-y-2.5">
+              {/* Order summary card */}
+              <div className="rounded-2xl border border-[#2c2c2c] bg-[#1a1a1a] p-4 text-left text-xs space-y-2.5 shadow-inner">
+                {/* Status Badge */}
                 <div className="flex items-center justify-between border-b border-[#262626] pb-2">
                   <span className="text-[#8f8f8f]">ស្ថានភាព (Status)៖</span>
-                  <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-semibold text-amber-400 border border-amber-500/30">
-                    កំពុងរង់ចាំ (Pending)
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 font-bold text-amber-400 border border-amber-500/30">
+                    <Clock className="h-3 w-3" />
+                    <span>កំពុងរង់ចាំត្រួតពិនិត្យ (Pending)</span>
                   </span>
                 </div>
+
+                {/* Reference ID */}
+                <div className="flex items-center justify-between">
+                  <span className="text-[#8f8f8f]">លេខកូដបញ្ជាទិញ (Order Ref)៖</span>
+                  <span className="font-mono font-bold text-[#f5f5f5]">
+                    {orderReferenceId || 'N/A'}
+                  </span>
+                </div>
+
+                {/* Plan */}
                 <div className="flex items-center justify-between">
                   <span className="text-[#8f8f8f]">គម្រោង (Plan)៖</span>
-                  <span className="font-semibold text-[#f5f5f5]">{selectedPlan.title}</span>
+                  <span className="font-semibold text-[#f5f5f5]">
+                    {selectedPlan.title}
+                  </span>
                 </div>
+
+                {/* Amount */}
                 <div className="flex items-center justify-between">
                   <span className="text-[#8f8f8f]">ចំនួនទឹកប្រាក់ (Amount)៖</span>
-                  <span className="font-bold text-[#f5b400] text-sm">{formattedAmount}</span>
+                  <span className="font-extrabold text-[#f5b400] text-sm">
+                    {formattedAmount}
+                  </span>
                 </div>
-                {movieContext && selectedPlan.id === 'single_movie' && (
+
+                {/* Movie (if single movie) */}
+                {movieContext && selectedPlan.plan_type === 'single_movie' && (
                   <div className="flex items-center justify-between">
                     <span className="text-[#8f8f8f]">ភាពយន្ត (Movie)៖</span>
-                    <span className="font-semibold text-[#f5f5f5] truncate max-w-[200px]">
+                    <span className="font-semibold text-[#f5f5f5] truncate max-w-[180px]">
                       {movieContext.title}
                     </span>
                   </div>
                 )}
-                <div className="flex items-center justify-between">
-                  <span className="text-[#8f8f8f]">គណនីទទួល (To)៖</span>
-                  <span className="text-[#f5f5f5]">{PAYMENT_DETAILS.accountName}</span>
+
+                {/* Account */}
+                <div className="flex items-center justify-between border-t border-[#262626] pt-2 text-[#8f8f8f]">
+                  <span>ផ្ញើទៅកាន់៖</span>
+                  <span className="text-white font-medium">
+                    {PAYMENT_DETAILS.accountName} (ABA KHQR)
+                  </span>
                 </div>
-                {confirmedTime && (
-                  <div className="flex items-center justify-between text-[#8f8f8f] pt-1 border-t border-[#262626]">
-                    <span>ម៉ោងកត់ត្រា៖</span>
-                    <span>{confirmedTime}</span>
-                  </div>
-                )}
               </div>
 
-              <div className="pt-2">
+              {/* Action Buttons: ត្រឡប់ទៅទំព័រដើម & មើលស្ថានភាពក្នុងការកំណត់ */}
+              <div className="space-y-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#f5b400] px-5 text-sm font-semibold text-[#121212] transition-colors hover:bg-[#ffc31f]"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onClose();
+                    onNavigateToSettings?.();
+                  }}
+                  className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#f5b400] px-5 text-sm font-bold text-[#121212] transition-colors hover:bg-[#ffc31f]"
                 >
-                  <span>យល់ព្រម</span>
+                  <span>មើលស្ថានភាពក្នុងការកំណត់</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onClose();
+                    onNavigateHome?.();
+                  }}
+                  className="flex min-h-[42px] w-full items-center justify-center rounded-xl border border-[#333333] bg-[#222222] px-4 text-xs sm:text-sm font-semibold text-[#d4d4d4] transition-colors hover:bg-[#2c2c2c] hover:text-white"
+                >
+                  <span>ត្រឡប់ទៅទំព័រដើម</span>
                 </button>
               </div>
             </div>
           )}
         </div>
       </div>
-
-      {/* Fullscreen Zoom Modal for High-Resolution ABA KHQR View */}
-      {isZoomed && (
-        <div
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/90 p-4 sm:p-6 backdrop-blur-md"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setIsZoomed(false)}
-        >
-          <div
-            className="relative flex max-h-[92vh] max-w-md w-full flex-col items-center justify-center rounded-3xl border border-[#333333] bg-[#1a1a1a] p-4 sm:p-5 text-[#f5f5f5] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="flex w-full items-center justify-between pb-3 border-b border-[#2a2a2a]">
-              <div className="flex items-center gap-2">
-                <div className="h-2.5 w-2.5 rounded-full bg-[#f5b400]" />
-                <h3 className="text-sm sm:text-base font-bold text-white">
-                  {qrViewMode === 'full' ? 'ផ្ទាំង ABA KHQR ផ្លូវការ' : 'ABA KHQR (SOKHORN TENG)'}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsZoomed(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#2a2a2a] text-[#a3a3a3] hover:bg-[#333333] hover:text-white"
-                aria-label="បិទ"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* Image display */}
-            <div className="my-4 flex max-h-[58vh] w-full items-center justify-center overflow-auto rounded-2xl bg-white p-2 sm:p-3">
-              <img
-                src={qrViewMode === 'full' ? PAYMENT_DETAILS.khqrFullImageUrl : PAYMENT_DETAILS.khqrImageUrl}
-                alt="ABA KHQR Large View"
-                className="max-h-[54vh] w-auto object-contain rounded-xl"
-              />
-            </div>
-
-            {/* Info and Actions */}
-            <div className="w-full space-y-3">
-              <div className="flex items-center justify-between rounded-xl bg-[#242424] px-3 py-2 text-xs text-[#a3a3a3]">
-                <span>ចំនួនត្រូវបង់៖ <strong className="text-[#f5b400] text-sm">{formattedAmount}</strong></span>
-                <span>USD: <strong className="text-white font-mono">{PAYMENT_DETAILS.usdAccount}</strong></span>
-              </div>
-
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={handleDownloadQr}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#f5b400] py-2.5 text-xs sm:text-sm font-bold text-[#121212] transition hover:bg-[#ffc31f]"
-                >
-                  <Download className="h-4 w-4" />
-                  <span>ទាញយករូបភាព (Download)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsZoomed(false)}
-                  className="rounded-xl border border-[#333333] bg-[#242424] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white transition hover:bg-[#303030]"
-                >
-                  បិទ
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
