@@ -10,12 +10,19 @@ import {
   Download,
   Film,
   Loader2,
+  Mail,
+  Phone,
   Sparkles,
+  User,
   X,
 } from 'lucide-react';
 import localPhotoKhqr from '../assets/images/photo_2026-12-28_21-32-17.jpg';
 import type { Movie } from '../data/movies';
 import { supabaseClient } from '../lib/supabase';
+import {
+  getSavedUserRegistration,
+  saveUserRegistration,
+} from '../utils/userProfile';
 import {
   getTelegramWebApp,
   showTelegramAlert,
@@ -52,9 +59,9 @@ export const PAYMENT_PLANS: PaymentPlan[] = [
     id: 'vip_subscription',
     plan_type: 'vip_subscription',
     title: 'ជាវគម្រោងសមាជិក (VIP)',
-    subtitle: '$3.00 / 30 ថ្ងៃ',
-    currency: 'USD',
-    amount: 3.0,
+    subtitle: '5,000៛ / 30 ថ្ងៃ',
+    currency: 'KHR',
+    amount: 5000,
     duration_days: 30,
     badge: 'ពេញនិយម',
     description: 'ទស្សនាភាពយន្ត VIP ទាំងអស់គ្មានដែនកំណត់រយៈពេល 30 ថ្ងៃ',
@@ -62,7 +69,7 @@ export const PAYMENT_PLANS: PaymentPlan[] = [
       'ទស្សនាភាពយន្ត VIP ទាំងអស់គ្មានដែនកំណត់',
       'គុណភាពច្បាស់កម្រិត HD / FHD',
       'រហ័ស មិនមានការរំខាន',
-      'សុពលភាព 30 ថ្ងៃគត់',
+      'សុពលភាព 30 ថ្ងៃគត់ (5,000៛)',
     ],
   },
   {
@@ -113,6 +120,11 @@ export function SubscriptionModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [orderReferenceId, setOrderReferenceId] = useState<string>('');
 
+  // Inline user registration state
+  const [payerName, setPayerName] = useState<string>('');
+  const [payerPhone, setPayerPhone] = useState<string>('');
+  const [payerEmail, setPayerEmail] = useState<string>('');
+
   // Reset or initialize modal state
   useEffect(() => {
     if (!isOpen) {
@@ -122,6 +134,12 @@ export function SubscriptionModal({
       setErrorMessage(null);
       return;
     }
+
+    // Load saved profile data
+    const saved = getSavedUserRegistration();
+    setPayerName(saved.displayName);
+    setPayerPhone(saved.phoneNumber);
+    setPayerEmail(saved.email);
 
     if (defaultPlanId) {
       const normalizedId =
@@ -231,8 +249,16 @@ export function SubscriptionModal({
     const refId = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
     setOrderReferenceId(refId);
 
+    // Save or update user profile registration in localStorage & Supabase users table
+    const reg = await saveUserRegistration({
+      displayName: payerName,
+      phoneNumber: payerPhone,
+      email: payerEmail,
+      tgUser,
+    });
+
     const paymentRecord = {
-      telegram_id: tgUser?.id ? String(tgUser.id) : null,
+      telegram_id: reg.userId,
       plan_type: selectedPlan.plan_type,
       movie_id:
         selectedPlan.plan_type === 'single_movie' && movieContext?.id
@@ -243,10 +269,13 @@ export function SubscriptionModal({
       duration_days: selectedPlan.duration_days,
       status: 'pending',
       payment_method: 'KHQR',
+      payer_name: reg.displayName || payerName || null,
+      phone_number: reg.phoneNumber || payerPhone || null,
+      email: reg.email || payerEmail || null,
       created_at: nowIso,
     };
 
-    // 1. Insert (or update) a row in Supabase payments
+    // 1. Insert row into Supabase payments
     if (supabaseClient) {
       try {
         const { error } = await supabaseClient
@@ -254,10 +283,12 @@ export function SubscriptionModal({
           .insert([paymentRecord]);
 
         if (error) {
-          console.warn('Supabase payments insert warning:', error);
+          // If custom columns don't exist in Supabase payments, fallback to standard schema
+          const { payer_name, phone_number, email, ...standardRecord } = paymentRecord;
+          await supabaseClient.from('payments').insert([standardRecord]);
         }
       } catch (err) {
-        console.warn('Supabase payments insert error:', err);
+        console.warn('Supabase payments insert error caught:', err);
       }
     }
 
@@ -286,11 +317,11 @@ export function SubscriptionModal({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: tgUser?.id,
+          userId: reg.userId,
           username: tgUser?.username,
-          fullName: tgUser
-            ? `${tgUser.first_name || ''} ${tgUser.last_name || ''}`.trim()
-            : 'Guest',
+          fullName: reg.displayName || 'Guest',
+          phoneNumber: reg.phoneNumber || payerPhone || null,
+          email: reg.email || payerEmail || null,
           planName: selectedPlan.title,
           amount: selectedPlan.amount,
           currency: selectedPlan.currency,
@@ -298,10 +329,7 @@ export function SubscriptionModal({
           movieId: movieContext?.id,
           movieTitle: movieContext?.title,
           accountName: PAYMENT_DETAILS.accountName,
-          accountNumber:
-            selectedPlan.currency === 'USD'
-              ? PAYMENT_DETAILS.usdAccount
-              : PAYMENT_DETAILS.khrAccount,
+          accountNumber: PAYMENT_DETAILS.khrAccount,
           status: 'pending',
           createdAt: nowIso,
         }),
@@ -656,6 +684,64 @@ export function SubscriptionModal({
                 </div>
               </div>
 
+              {/* Inline User Registration (Name, Phone, Email) */}
+              <div className="space-y-2.5 rounded-2xl border border-[#2c2c2c] bg-[#1a1a1a] p-3.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 font-semibold text-[#f5f5f5]">
+                    <User className="h-3.5 w-3.5 text-[#f5b400]" />
+                    <span>ព័ត៌មានអ្នកបង់ប្រាក់ (សម្រាប់ផ្ទៀងផ្ទាត់)</span>
+                  </div>
+                  <span className="text-[10px] text-[#8f8f8f]">
+                    {payerPhone || payerEmail ? '✓ បានបំពេញ' : 'ស្រេចចិត្ត / ផ្ទៀងផ្ទាត់'}
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  <div>
+                    <label className="block text-[11px] text-[#a3a3a3] mb-1">
+                      ឈ្មោះបង្ហាញ (Display Name)៖
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="ឈ្មោះរបស់អ្នក"
+                      value={payerName}
+                      onChange={(e) => setPayerName(e.target.value)}
+                      className="w-full h-9 rounded-xl border border-[#333333] bg-[#121212] px-3 text-xs text-white placeholder-[#666] focus:border-[#f5b400] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] text-[#a3a3a3] mb-1 flex items-center gap-1">
+                        <Phone className="h-3 w-3 text-[#f5b400]" />
+                        <span>លេខទូរស័ព្ទ (Phone)៖</span>
+                      </label>
+                      <input
+                        type="tel"
+                        placeholder="012 345 678"
+                        value={payerPhone}
+                        onChange={(e) => setPayerPhone(e.target.value)}
+                        className="w-full h-9 rounded-xl border border-[#333333] bg-[#121212] px-3 text-xs text-white placeholder-[#666] focus:border-[#f5b400] focus:outline-none font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] text-[#a3a3a3] mb-1 flex items-center gap-1">
+                        <Mail className="h-3 w-3 text-[#f5b400]" />
+                        <span>អ៊ីមែល (Email)៖</span>
+                      </label>
+                      <input
+                        type="email"
+                        placeholder="you@gmail.com"
+                        value={payerEmail}
+                        onChange={(e) => setPayerEmail(e.target.value)}
+                        className="w-full h-9 rounded-xl border border-[#333333] bg-[#121212] px-3 text-xs text-white placeholder-[#666] focus:border-[#f5b400] focus:outline-none font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               {/* Action Buttons: Confirm Payment, Download QR, Cancel */}
               <div className="space-y-2.5 pt-1">
                 {/* 1. Confirm Payment Button */}
@@ -765,6 +851,16 @@ export function SubscriptionModal({
                   </div>
                 )}
 
+                {/* Contact info if provided */}
+                {(payerPhone || payerEmail) && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#8f8f8f]">ទំនាក់ទំនង (Contact)៖</span>
+                    <span className="font-mono text-white font-medium">
+                      {[payerPhone, payerEmail].filter(Boolean).join(' · ')}
+                    </span>
+                  </div>
+                )}
+
                 {/* Account */}
                 <div className="flex items-center justify-between border-t border-[#262626] pt-2 text-[#8f8f8f]">
                   <span>ផ្ញើទៅកាន់៖</span>
@@ -774,18 +870,19 @@ export function SubscriptionModal({
                 </div>
               </div>
 
-              {/* Action Buttons: ត្រឡប់ទៅទំព័រដើម & មើលស្ថានភាពក្នុងការកំណត់ */}
+              {/* Action Buttons: ត្រឡប់ទៅទំព័រដើម & មើលប្រវត្តិទូទាត់ */}
               <div className="space-y-2.5 pt-2">
                 <button
                   type="button"
                   onClick={() => {
                     triggerHaptic('light');
+                    window.dispatchEvent(new Event('payment_updated'));
                     onClose();
                     onNavigateToSettings?.();
                   }}
                   className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#f5b400] px-5 text-sm font-bold text-[#121212] transition-colors hover:bg-[#ffc31f]"
                 >
-                  <span>មើលស្ថានភាពក្នុងការកំណត់</span>
+                  <span>មើលប្រវត្តិទូទាត់</span>
                 </button>
 
                 <button

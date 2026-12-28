@@ -21,9 +21,14 @@ export const handler = async (event) => {
       movieTitle,
       accountName,
       accountNumber,
+      phoneNumber,
+      phone,
+      email,
       status = "pending",
       createdAt = new Date().toISOString(),
     } = payload;
+
+    const contactPhone = phoneNumber || phone;
 
     const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
     const ADMIN_CHAT_ID =
@@ -76,7 +81,9 @@ export const handler = async (event) => {
       "🔔 *ការជូនដំណឹងបង់ប្រាក់ថ្មី (New Payment Request)*",
       "",
       `👤 *អ្នកទិញ (User):* ${userDisplay}`,
-      `🆔 *Telegram User ID:* \`${userId || "N/A"}\``,
+      `🆔 *User ID:* \`${userId || "N/A"}\``,
+      contactPhone ? `📞 *លេខទូរស័ព្ទ (Phone):* \`${contactPhone}\`` : null,
+      email ? `📧 *អ៊ីមែល (Email):* ${email}` : null,
       `📦 *គម្រោង (Plan):* ${planName || "VIP Subscription"}`,
       `💰 *ចំនួនទឹកប្រាក់ (Amount):* *${formattedAmount}* (${currency})`,
       `⏳ *សុពលភាព (Duration):* ${durationText}`,

@@ -510,15 +510,29 @@ export default function App() {
 
           {/* Top Right Action Button */}
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => handleOpenSubscription(null, 'vip_subscription')}
-              className="flex min-h-[36px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f5b400] to-[#e69500] px-3.5 py-1.5 text-xs font-bold text-[#121212] shadow-sm transition-all hover:brightness-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5b400]"
-              title="ជាវគម្រោងសមាជិក (VIP) $3.00 / 30 ថ្ងៃ"
-            >
-              <Crown className="h-3.5 w-3.5 fill-current" />
-              <span>ជាវ VIP ($3.00)</span>
-            </button>
+            {Boolean(
+              userProfile?.is_vip === true &&
+                userProfile?.vip_expires_at &&
+                new Date(userProfile.vip_expires_at) > new Date()
+            ) ? (
+              <div
+                className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#f5b400]/40 bg-[#f5b400]/10 px-3 py-1.5 text-xs font-bold text-[#f5b400]"
+                title="សមាជិក VIP សកម្ម"
+              >
+                <Crown className="h-3.5 w-3.5 fill-current text-[#f5b400]" />
+                <span>VIP Active</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleOpenSubscription(null, 'vip_subscription')}
+                className="flex min-h-[36px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f5b400] to-[#e69500] px-3.5 py-1.5 text-xs font-bold text-[#121212] shadow-sm transition-all hover:brightness-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5b400]"
+                title="ជាវគម្រោងសមាជិក (VIP) 5,000៛ / 30 ថ្ងៃ"
+              >
+                <Crown className="h-3.5 w-3.5 fill-current" />
+                <span>ជាវ VIP (5,000៛)</span>
+              </button>
+            )}
 
             <div className="hidden sm:block truncate whitespace-nowrap text-right text-sm font-medium text-[#f5b400]">
               {greetingText}
@@ -796,7 +810,7 @@ export default function App() {
                           គម្រោងសមាជិក VIP (VIP Subscription)
                         </h3>
                         <p className="text-xs text-[#c4c4c4]">
-                          ជាវគម្រោង $3.00 / 30 ថ្ងៃ ឬទិញរឿងដុំ 5,000៛ ដើម្បីទស្សនាភាពយន្ត VIP ទាំងអស់គ្មានដែនកំណត់
+                          ជាវគម្រោង 5,000៛ / 30 ថ្ងៃ ឬទិញរឿងដុំ 5,000៛ ដើម្បីទស្សនាភាពយន្ត VIP ទាំងអស់គ្មានដែនកំណត់
                         </p>
                       </div>
                     </div>
@@ -806,7 +820,7 @@ export default function App() {
                       className="flex min-h-[40px] w-full sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#f5b400] px-4 text-xs font-bold text-[#121212] transition-colors hover:bg-[#ffc31f]"
                     >
                       <Crown className="h-4 w-4 fill-current" />
-                      <span>ជាវ VIP ឥឡូវនេះ ($3.00)</span>
+                      <span>ជាវ VIP ឥឡូវនេះ (5,000៛)</span>
                     </button>
                   </div>
                 )}
