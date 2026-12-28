@@ -18,6 +18,7 @@ export interface TelegramWebApp {
   colorScheme?: 'light' | 'dark';
   ready: () => void;
   expand: () => void;
+  close?: () => void;
   showAlert: (message: string, callback?: () => void) => void;
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
@@ -68,6 +69,25 @@ export function triggerHaptic(style: 'light' | 'medium' | 'heavy' = 'light'): vo
     getTelegramWebApp()?.HapticFeedback?.impactOccurred(style);
   } catch {
     // No-op outside Telegram
+  }
+}
+
+export function closeTelegramApp(): void {
+  const tg = getTelegramWebApp();
+  if (tg && typeof tg.close === 'function') {
+    try {
+      tg.close();
+      return;
+    } catch {
+      // ignore
+    }
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      window.close();
+    } catch {
+      // ignore
+    }
   }
 }
 

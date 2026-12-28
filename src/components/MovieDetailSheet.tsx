@@ -15,7 +15,7 @@ interface MovieDetailSheetProps {
   onClose: () => void;
   onToggleSave: (movieId: string) => void;
   onPlayEpisode: (movie: Movie, episode: Episode) => void;
-  onOpenSubscription?: (movie: Movie | null, planId?: 'vip_monthly' | 'single_movie') => void;
+  onOpenSubscription?: (movie: Movie | null, planId?: 'vip_subscription' | 'single_movie' | 'vip_monthly') => void;
 }
 
 export function MovieDetailSheet({
@@ -182,7 +182,7 @@ export function MovieDetailSheet({
                       {movie.is_vip ? 'ភាពយន្តសមាជិក VIP' : 'មានភាគ VIP'}
                     </p>
                     <p className="text-[11px] text-[#cfcfcf]">
-                      ជាវគម្រោង $1.25 / 30 ថ្ងៃ ឬទិញរឿងនេះមួយចប់ 5,000៛
+                      ជាវគម្រោង $3.00 / 30 ថ្ងៃ ឬទិញរឿងនេះមួយចប់ 5,000៛
                     </p>
                   </div>
                 </div>
