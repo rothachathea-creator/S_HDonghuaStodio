@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Bookmark, Check, Copy, Play, RefreshCw, Search, X } from 'lucide-react';
+import { AlertCircle, Bookmark, Check, Copy, Crown, Play, RefreshCw, Search, X } from 'lucide-react';
 import {
   getMovieYear,
   type Episode,
@@ -15,6 +15,7 @@ import {
 import { MovieCard } from './components/MovieCard';
 import { MovieDetailSheet } from './components/MovieDetailSheet';
 import { PosterImage } from './components/PosterImage';
+import { SubscriptionModal } from './components/SubscriptionModal';
 
 type FilterTab = 'all' | 'free' | 'vip' | 'saved';
 
@@ -29,9 +30,11 @@ const FILTER_OPTIONS: { id: FilterTab; label: string }[] = [
 
 const FIX_PERMISSIONS_SQL = `GRANT USAGE ON SCHEMA public TO anon, authenticated;
 GRANT SELECT ON TABLE public.movies, public.episodes TO anon, authenticated;
+GRANT SELECT, INSERT ON TABLE public.payments TO anon, authenticated;
 
 ALTER TABLE public.movies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.episodes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Public read movies" ON public.movies;
 CREATE POLICY "Public read movies"
@@ -42,6 +45,18 @@ CREATE POLICY "Public read movies"
 DROP POLICY IF EXISTS "Public read episodes" ON public.episodes;
 CREATE POLICY "Public read episodes"
   ON public.episodes FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "Public insert payments" ON public.payments;
+CREATE POLICY "Public insert payments"
+  ON public.payments FOR INSERT
+  TO anon, authenticated
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Public read payments" ON public.payments;
+CREATE POLICY "Public read payments"
+  ON public.payments FOR SELECT
   TO anon, authenticated
   USING (true);`;
 
@@ -142,6 +157,9 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeTone, setNoticeTone] = useState<'info' | 'success' | 'error'>('info');
   const [isSendingEpisode, setIsSendingEpisode] = useState<boolean>(false);
+  const [isSubscriptionOpen, setIsSubscriptionOpen] = useState<boolean>(false);
+  const [subscriptionMovie, setSubscriptionMovie] = useState<Movie | null>(null);
+  const [subscriptionPlanId, setSubscriptionPlanId] = useState<'vip_monthly' | 'single_movie' | null>(null);
 
   useEffect(() => {
     const user = initTelegramApp();
@@ -266,6 +284,16 @@ export default function App() {
     setSelectedMovie(movie);
   };
 
+  const handleOpenSubscription = (
+    movie: Movie | null = null,
+    planId: 'vip_monthly' | 'single_movie' | null = null
+  ) => {
+    triggerHaptic('light');
+    setSubscriptionMovie(movie);
+    setSubscriptionPlanId(planId);
+    setIsSubscriptionOpen(true);
+  };
+
   const handlePlayEpisode = async (movie: Movie, episode: Episode) => {
     // If the episode has a video_url, it is played directly in the embedded video player modal.
     if (episode.video_url) {
@@ -378,8 +406,20 @@ export default function App() {
             })}
           </nav>
 
-          <div className="truncate whitespace-nowrap text-right text-sm font-medium text-[#f5b400]">
-            {greetingText}
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => handleOpenSubscription(null, 'vip_monthly')}
+              className="flex min-h-[36px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f5b400] to-[#e69500] px-3 py-1.5 text-xs font-bold text-[#121212] shadow-sm transition-all hover:brightness-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5b400]"
+              title="ជាវគម្រោងសមាជិក (VIP) $1.25 / 30 ថ្ងៃ"
+            >
+              <Crown className="h-3.5 w-3.5 fill-current" />
+              <span>ជាវ VIP ($1.25)</span>
+            </button>
+
+            <div className="hidden sm:block truncate whitespace-nowrap text-right text-sm font-medium text-[#f5b400]">
+              {greetingText}
+            </div>
           </div>
         </div>
       </header>
@@ -611,6 +651,32 @@ export default function App() {
             </section>
 
             {/* Section Header */}
+            {activeFilter === 'vip' && (
+              <div className="mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-[#f5b400]/40 bg-gradient-to-r from-[#241c11] via-[#1d170e] to-[#161616] p-4 shadow-lg shadow-[#f5b400]/5">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#f5b400]/20 text-[#f5b400] border border-[#f5b400]/30">
+                    <Crown className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-[#f5f5f5]">
+                      គម្រោងសមាជិក VIP (VIP Subscription)
+                    </h3>
+                    <p className="text-xs text-[#c4c4c4]">
+                      ជាវគម្រោង $1.25 / 30 ថ្ងៃ ឬទិញរឿងដុំ 5,000៛ ដើម្បីទស្សនាភាពយន្ត VIP ទាំងអស់គ្មានដែនកំណត់
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenSubscription(null, 'vip_monthly')}
+                  className="flex min-h-[40px] w-full sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#f5b400] px-4 text-xs font-bold text-[#121212] transition-colors hover:bg-[#ffc31f]"
+                >
+                  <Crown className="h-4 w-4 fill-current" />
+                  <span>ជាវ VIP ឥឡូវនេះ ($1.25)</span>
+                </button>
+              </div>
+            )}
+
             <div className="mb-4 flex items-baseline justify-between border-b border-[#262626] pb-2.5">
               <h2 className="text-lg font-semibold text-[#f5f5f5] sm:text-xl">
                 {activeFilter === 'all' && 'បញ្ជីភាពយន្តពេញនិយម'}
@@ -686,6 +752,18 @@ export default function App() {
         onClose={() => setSelectedMovie(null)}
         onToggleSave={handleToggleSave}
         onPlayEpisode={(movie, episode) => void handlePlayEpisode(movie, episode)}
+        onOpenSubscription={handleOpenSubscription}
+      />
+
+      <SubscriptionModal
+        isOpen={isSubscriptionOpen}
+        onClose={() => setIsSubscriptionOpen(false)}
+        movieContext={subscriptionMovie}
+        defaultPlanId={subscriptionPlanId}
+        onPaymentSuccess={(plan) => {
+          setNoticeTone('success');
+          setNotice('សូមរង់ចាំ Admin ត្រួតពិនិត្យ និងបើកសិទ្ធិជូន');
+        }}
       />
 
       {/* Non-blocking status toast */}

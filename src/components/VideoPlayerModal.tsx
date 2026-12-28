@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Play, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Crown, Play, X } from 'lucide-react';
 import type { Episode, Movie } from '../data/movies';
 import { triggerHaptic } from '../types/telegram';
 
@@ -8,6 +8,7 @@ interface VideoPlayerModalProps {
   episode: Episode;
   onClose: () => void;
   onSelectEpisode: (episode: Episode) => void;
+  onOpenSubscription?: () => void;
 }
 
 /**
@@ -155,6 +156,7 @@ export function VideoPlayerModal({
   episode,
   onClose,
   onSelectEpisode,
+  onOpenSubscription,
 }: VideoPlayerModalProps) {
   const videoUrl = episode.video_url?.trim() ?? '';
   const isDirect = useMemo(() => isDirectVideoUrl(videoUrl), [videoUrl]);
@@ -213,18 +215,35 @@ export function VideoPlayerModal({
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              onClose();
-            }}
-            aria-label="បិទកម្មវិធីចាក់វីដេអូ"
-            title="បិទ (ត្រឡប់ទៅបញ្ជីភាគ)"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#262626] text-[#f5f5f5] transition-colors hover:bg-[#333333] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5b400]"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {onOpenSubscription && (episode.is_vip || movie.is_vip) && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onOpenSubscription();
+                }}
+                className="flex items-center gap-1 rounded-full bg-[#f5b400] px-2.5 py-1 text-xs font-bold text-[#121212] transition-colors hover:bg-[#ffc31f]"
+                title="ជាវគម្រោងសមាជិក (VIP) $1.25 / 30 ថ្ងៃ"
+              >
+                <Crown className="h-3 w-3 fill-current" />
+                <span>ជាវ VIP</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                onClose();
+              }}
+              aria-label="បិទកម្មវិធីចាក់វីដេអូ"
+              title="បិទ (ត្រឡប់ទៅបញ្ជីភាគ)"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#262626] text-[#f5f5f5] transition-colors hover:bg-[#333333] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5b400]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Video Screen Area */}
