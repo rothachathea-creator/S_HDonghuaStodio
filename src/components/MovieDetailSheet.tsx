@@ -1,28 +1,30 @@
 import { useEffect, useState } from 'react';
-import { Bookmark, Check, Play, X } from 'lucide-react';
-import type { Movie } from '../data/movies';
+import { Bookmark, Check, Loader2, Play, X } from 'lucide-react';
+import { getMovieYear, type Episode, type Movie } from '../data/movies';
 import { PosterImage } from './PosterImage';
 
 interface MovieDetailSheetProps {
   movie: Movie | null;
   isSaved: boolean;
+  isSending?: boolean;
   onClose: () => void;
   onToggleSave: (movieId: string) => void;
-  onPlayEpisode: (movie: Movie, episodeNumber: number) => void;
+  onPlayEpisode: (movie: Movie, episode: Episode) => void;
 }
 
 export function MovieDetailSheet({
   movie,
   isSaved,
+  isSending = false,
   onClose,
   onToggleSave,
   onPlayEpisode,
 }: MovieDetailSheetProps) {
-  const [selectedEpisode, setSelectedEpisode] = useState(1);
+  const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null);
 
   useEffect(() => {
-    setSelectedEpisode(1);
-  }, [movie?.id]);
+    setSelectedEpisodeId(movie?.episodes[0]?.id ?? null);
+  }, [movie?.id, movie?.episodes]);
 
   useEffect(() => {
     if (!movie) return;
@@ -38,7 +40,8 @@ export function MovieDetailSheet({
   if (!movie) return null;
 
   const activeEpisode =
-    movie.episodes.find((ep) => ep.number === selectedEpisode) ?? movie.episodes[0];
+    movie.episodes.find((ep) => ep.id === selectedEpisodeId) ?? movie.episodes[0] ?? null;
+  const year = getMovieYear(movie.created_at);
 
   return (
     <div
@@ -59,7 +62,7 @@ export function MovieDetailSheet({
 
         <div className="relative h-52 w-full shrink-0 overflow-hidden bg-[#121212] sm:h-64">
           <PosterImage
-            src={movie.backdropUrl ?? movie.posterUrl}
+            src={movie.backdrop_url ?? movie.poster_url}
             alt={movie.title}
             title={movie.title}
             className="h-full w-full object-cover"
@@ -78,22 +81,24 @@ export function MovieDetailSheet({
           </button>
 
           <div className="absolute inset-x-0 bottom-0 px-5 pb-4 sm:px-6">
-            <div className="flex items-center gap-2 text-xs text-[#d4d4d4]">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#d4d4d4]">
               <span
                 className={
-                  movie.tier === 'vip'
+                  movie.is_vip
                     ? 'font-semibold text-[#f5b400]'
                     : 'font-medium text-[#e5e5e5]'
                 }
               >
-                {movie.tier === 'vip' ? 'VIP' : 'ឥតគិតថ្លៃ'}
+                {movie.is_vip ? 'VIP' : 'ឥតគិតថ្លៃ'}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{movie.genre}</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{movie.year}</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{movie.rating}</span>
+              <span>{movie.category}</span>
+              {year && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{year}</span>
+                </>
+              )}
             </div>
             <h2
               id="movie-detail-title"
@@ -105,56 +110,83 @@ export function MovieDetailSheet({
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 sm:px-6">
-          <p className="text-sm leading-relaxed text-[#cfcfcf] sm:text-[15px]">
-            {movie.synopsis}
-          </p>
+          {movie.description && (
+            <p className="text-sm leading-relaxed text-[#cfcfcf] sm:text-[15px]">
+              {movie.description}
+            </p>
+          )}
 
           <div className="mt-6">
             <div className="mb-3 flex items-center justify-between border-b border-[#2a2a2a] pb-2">
               <h3 className="text-sm font-semibold text-[#f5f5f5]">បញ្ជីភាគ</h3>
               <span className="tabular-nums text-xs text-[#a3a3a3]">
-                {movie.episodes.length} ភាគ · {movie.duration}/ភាគ
+                {movie.episodes.length} ភាគ
               </span>
             </div>
 
-            <ul className="divide-y divide-[#252525]">
-              {movie.episodes.map((ep) => {
-                const isActive = ep.number === selectedEpisode;
-                return (
-                  <li key={ep.number}>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedEpisode(ep.number)}
-                      className={`flex min-h-[52px] w-full items-center justify-between gap-3 px-2.5 py-2.5 text-left transition-colors rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5b400] ${
-                        isActive
-                          ? 'bg-[#f5b400]/10 text-[#f5b400]'
-                          : 'text-[#e5e5e5] hover:bg-white/[0.04]'
-                      }`}
-                    >
-                      <span className="truncate text-sm font-medium">{ep.title}</span>
-                      <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-[#a3a3a3]">
-                        <span>{ep.duration}</span>
-                        {isActive && <Check className="h-4 w-4 text-[#f5b400]" />}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            {movie.episodes.length > 0 ? (
+              <ul className="divide-y divide-[#252525]">
+                {movie.episodes.map((ep) => {
+                  const isActive = activeEpisode?.id === ep.id;
+                  return (
+                    <li key={ep.id}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEpisodeId(ep.id)}
+                        className={`flex min-h-[52px] w-full items-center justify-between gap-3 px-2.5 py-2.5 text-left transition-colors rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5b400] ${
+                          isActive
+                            ? 'bg-[#f5b400]/10 text-[#f5b400]'
+                            : 'text-[#e5e5e5] hover:bg-white/[0.04]'
+                        }`}
+                      >
+                        <span className="truncate text-sm font-medium">
+                          {ep.title || `ភាគទី ${ep.episode_number}`}
+                        </span>
+                        <span className="flex shrink-0 items-center gap-2.5 text-xs">
+                          <span
+                            className={
+                              ep.is_vip
+                                ? 'font-semibold text-[#f5b400]'
+                                : 'font-normal text-[#a3a3a3]'
+                            }
+                          >
+                            {ep.is_vip ? 'VIP' : 'ឥតគិតថ្លៃ'}
+                          </span>
+                          {isActive && <Check className="h-4 w-4 text-[#f5b400]" />}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="py-6 text-center text-sm text-[#a3a3a3]">
+                មិនទាន់មានភាគសម្រាប់រឿងនេះទេ
+              </p>
+            )}
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-3 border-t border-[#2a2a2a] bg-[#181818] px-5 py-3.5 pb-safe sm:px-6">
           <button
             type="button"
-            onClick={() => onPlayEpisode(movie, activeEpisode.number)}
-            className="flex h-12 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#f5b400] px-5 text-sm font-semibold text-[#121212] transition-colors duration-150 hover:bg-[#ffc31f] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5b400] focus-visible:ring-offset-2 focus-visible:ring-offset-[#181818]"
+            disabled={!activeEpisode || isSending}
+            onClick={() => activeEpisode && onPlayEpisode(movie, activeEpisode)}
+            className="flex h-12 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#f5b400] px-5 text-sm font-semibold text-[#121212] transition-colors duration-150 hover:bg-[#ffc31f] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5b400] focus-visible:ring-offset-2 focus-visible:ring-offset-[#181818]"
           >
-            <Play className="h-4 w-4 fill-current" />
+            {isSending ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Play className="h-4 w-4 fill-current" />
+            )}
             <span>
-              {movie.tier === 'vip'
-                ? `ទស្សនា VIP (ភាគ ${activeEpisode.number})`
-                : `ទស្សនាភាគ ${activeEpisode.number}`}
+              {isSending
+                ? 'កំពុងផ្ញើវីដេអូ...'
+                : activeEpisode
+                  ? activeEpisode.is_vip
+                    ? `ទស្សនា VIP (ភាគ ${activeEpisode.episode_number})`
+                    : `ទស្សនាភាគ ${activeEpisode.episode_number}`
+                  : 'មិនទាន់មានភាគ'}
             </span>
           </button>
 
