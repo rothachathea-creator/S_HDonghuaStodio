@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Bookmark, Check, Crown, Loader2, Play, Sparkles, X } from 'lucide-react';
+import { Bookmark, Check, Crown, Loader2, Lock, Play, Sparkles, X } from 'lucide-react';
 import { getMovieYear, type Episode, type Movie } from '../data/movies';
+import { checkEpisodeAccess, type UserProfile } from '../utils/vipAccess';
 import { triggerHaptic } from '../types/telegram';
 import { PosterImage } from './PosterImage';
 import { VideoPlayerModal } from './VideoPlayerModal';
@@ -9,6 +10,8 @@ interface MovieDetailSheetProps {
   movie: Movie | null;
   isSaved: boolean;
   isSending?: boolean;
+  userProfile?: UserProfile | null;
+  purchasedMovieIds?: string[];
   onClose: () => void;
   onToggleSave: (movieId: string) => void;
   onPlayEpisode: (movie: Movie, episode: Episode) => void;
@@ -19,6 +22,8 @@ export function MovieDetailSheet({
   movie,
   isSaved,
   isSending = false,
+  userProfile = null,
+  purchasedMovieIds = [],
   onClose,
   onToggleSave,
   onPlayEpisode,
@@ -51,6 +56,9 @@ export function MovieDetailSheet({
 
   const activeEpisode =
     movie.episodes.find((ep) => ep.id === selectedEpisodeId) ?? movie.episodes[0] ?? null;
+  const activeEpisodeAccess = activeEpisode
+    ? checkEpisodeAccess(activeEpisode, movie, userProfile, purchasedMovieIds)
+    : false;
   const year = getMovieYear(movie.created_at);
 
   const handleEpisodeClick = (ep: Episode) => {
@@ -58,7 +66,13 @@ export function MovieDetailSheet({
     triggerHaptic('light');
     if (ep.video_url) {
       // Direct in-app player modal (does NOT call send-video, does NOT close app)
+      // VideoPlayerModal will show the video if hasAccess, or the locked overlay with KHQR button if !hasAccess
       setPlayingEpisode(ep);
+    } else {
+      const hasAccess = checkEpisodeAccess(ep, movie, userProfile, purchasedMovieIds);
+      if (!hasAccess) {
+        onOpenSubscription?.(movie, 'single_movie');
+      }
     }
   };
 
@@ -66,10 +80,17 @@ export function MovieDetailSheet({
     if (!activeEpisode) return;
     triggerHaptic('medium');
 
+    const hasAccess = checkEpisodeAccess(activeEpisode, movie, userProfile, purchasedMovieIds);
+
     if (activeEpisode.video_url) {
       // Open embedded video player modal directly inside Telegram Mini App
+      // VideoPlayerModal will show the video if hasAccess, or the locked overlay with KHQR button if !hasAccess
       setPlayingEpisode(activeEpisode);
     } else {
+      if (!hasAccess) {
+        onOpenSubscription?.(movie, 'single_movie');
+        return;
+      }
       // Fallback for episodes configured via Telegram bot delivery
       onPlayEpisode(movie, activeEpisode);
     }
@@ -192,6 +213,8 @@ export function MovieDetailSheet({
                   {movie.episodes.map((ep) => {
                     const isActive = activeEpisode?.id === ep.id;
                     const hasVideo = Boolean(ep.video_url);
+                    const epAccess = checkEpisodeAccess(ep, movie, userProfile, purchasedMovieIds);
+                    const isLocked = ep.is_vip && !epAccess;
 
                     return (
                       <li key={ep.id}>
@@ -213,7 +236,11 @@ export function MovieDetailSheet({
                               }`}
                             >
                               {hasVideo ? (
-                                <Play className="h-3 w-3 fill-current ml-0.5" />
+                                isLocked ? (
+                                  <Lock className="h-3 w-3" />
+                                ) : (
+                                  <Play className="h-3 w-3 fill-current ml-0.5" />
+                                )
                               ) : (
                                 ep.episode_number
                               )}
@@ -225,18 +252,25 @@ export function MovieDetailSheet({
 
                           <span className="flex shrink-0 items-center gap-2 text-xs">
                             {hasVideo && (
-                              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
-                                ទស្សនា
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  isLocked
+                                    ? 'bg-[#f5b400]/15 text-[#f5b400]'
+                                    : 'bg-emerald-500/15 text-emerald-400'
+                                }`}
+                              >
+                                {isLocked ? 'VIP' : 'ទស្សនា'}
                               </span>
                             )}
                             <span
-                              className={
+                              className={`flex items-center gap-1 ${
                                 ep.is_vip
                                   ? 'font-semibold text-[#f5b400]'
                                   : 'font-normal text-[#a3a3a3]'
-                              }
+                              }`}
                             >
-                              {ep.is_vip ? 'VIP' : 'ឥតគិតថ្លៃ'}
+                              {isLocked && <Lock className="h-3 w-3" />}
+                              <span>{ep.is_vip ? 'VIP' : 'ឥតគិតថ្លៃ'}</span>
                             </span>
                             {isActive && <Check className="h-4 w-4 text-[#f5b400]" />}
                           </span>
@@ -277,6 +311,8 @@ export function MovieDetailSheet({
             >
               {isSending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
+              ) : activeEpisode?.is_vip && !activeEpisodeAccess ? (
+                <Lock className="h-4 w-4" />
               ) : (
                 <Play className="h-4 w-4 fill-current" />
               )}
@@ -311,6 +347,8 @@ export function MovieDetailSheet({
         <VideoPlayerModal
           movie={movie}
           episode={playingEpisode}
+          userProfile={userProfile}
+          purchasedMovieIds={purchasedMovieIds}
           onClose={() => setPlayingEpisode(null)}
           onSelectEpisode={(ep) => {
             setSelectedEpisodeId(ep.id);
