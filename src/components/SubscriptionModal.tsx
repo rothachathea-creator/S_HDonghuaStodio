@@ -8,10 +8,13 @@ import {
   Copy,
   Crown,
   Download,
+  ExternalLink,
   Film,
   Loader2,
   Mail,
+  MessageCircle,
   Phone,
+  Send,
   Sparkles,
   User,
   X,
@@ -53,6 +56,21 @@ export const PAYMENT_DETAILS = {
   usdAccount: '086 795 995',
   khqrImageUrl: REAL_KHQR_IMAGE_URL,
 };
+
+export const SUPPORT_TELEGRAM_USERNAME = 'rothachathea';
+export const SUPPORT_TELEGRAM_URL = 'https://t.me/rothachathea';
+
+export function getTelegramSupportPaymentUrl(
+  orderRef?: string,
+  planTitle?: string,
+  amount?: string
+): string {
+  if (!orderRef) return SUPPORT_TELEGRAM_URL;
+  const text = encodeURIComponent(
+    `សួស្តី Admin! ខ្ញុំបានទូទាត់ប្រាក់តាម ABA KHQR រួចរាល់៖\n• លេខបញ្ជាទិញ៖ ${orderRef}\n• គម្រោង៖ ${planTitle || 'VIP'}\n• ចំនួនទឹកប្រាក់៖ ${amount || ''}\nសូមជួយត្រួតពិនិត្យ និងបើកសិទ្ធិជូនខ្ញុំផង។ សូមអរគុណ!`
+  );
+  return `https://t.me/${SUPPORT_TELEGRAM_USERNAME}?text=${text}`;
+}
 
 export const PAYMENT_PLANS: PaymentPlan[] = [
   {
@@ -317,6 +335,8 @@ export function SubscriptionModal({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          orderId: refId,
+          orderReferenceId: refId,
           userId: reg.userId,
           username: tgUser?.username,
           fullName: reg.displayName || 'Guest',
@@ -329,7 +349,10 @@ export function SubscriptionModal({
           movieId: movieContext?.id,
           movieTitle: movieContext?.title,
           accountName: PAYMENT_DETAILS.accountName,
-          accountNumber: PAYMENT_DETAILS.khrAccount,
+          accountNumber:
+            selectedPlan.currency === 'USD'
+              ? PAYMENT_DETAILS.usdAccount
+              : PAYMENT_DETAILS.khrAccount,
           status: 'pending',
           createdAt: nowIso,
         }),
@@ -684,6 +707,33 @@ export function SubscriptionModal({
                 </div>
               </div>
 
+              {/* Telegram Support Contact Option */}
+              <div className="flex items-center justify-between rounded-xl border border-[#2a2a2a] bg-[#181818] p-3 text-xs">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0088cc]/15 text-[#29b6f6]">
+                    <MessageCircle className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <span className="font-semibold text-[#f5f5f5]">
+                      ត្រូវការជំនួយពេលទូទាត់?
+                    </span>
+                    <p className="text-[11px] text-[#8f8f8f]">
+                      ទាក់ទង Admin តាម Telegram (@{SUPPORT_TELEGRAM_USERNAME})
+                    </p>
+                  </div>
+                </div>
+                <a
+                  href={SUPPORT_TELEGRAM_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => triggerHaptic('light')}
+                  className="flex items-center gap-1 rounded-lg border border-[#3a3a3a] bg-[#222222] px-2.5 py-1.5 text-xs font-semibold text-[#f5f5f5] hover:border-[#f5b400]/50 hover:bg-[#282828]"
+                >
+                  <span>ឆាត</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+
               {/* Inline User Registration (Name, Phone, Email) */}
               <div className="space-y-2.5 rounded-2xl border border-[#2c2c2c] bg-[#1a1a1a] p-3.5 text-xs">
                 <div className="flex items-center justify-between">
@@ -870,8 +920,26 @@ export function SubscriptionModal({
                 </div>
               </div>
 
-              {/* Action Buttons: ត្រឡប់ទៅទំព័រដើម & មើលប្រវត្តិទូទាត់ */}
+              {/* Action Buttons: ផ្ញើវិក្កយបត្រតាម Telegram, មើលប្រវត្តិទូទាត់ & ត្រឡប់ទៅទំព័រដើម */}
               <div className="space-y-2.5 pt-2">
+                {/* 1. Send receipt to Telegram Support */}
+                <a
+                  href={getTelegramSupportPaymentUrl(
+                    orderReferenceId,
+                    selectedPlan.title,
+                    formattedAmount
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => triggerHaptic('medium')}
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#0088cc] px-5 text-sm font-bold text-white shadow-lg shadow-[#0088cc]/20 transition-all hover:bg-[#0099e6] active:scale-[0.99]"
+                >
+                  <Send className="h-4 w-4" />
+                  <span>ផ្ញើវិក្កយបត្រទៅ Telegram (@{SUPPORT_TELEGRAM_USERNAME})</span>
+                  <ExternalLink className="h-3.5 w-3.5 opacity-80" />
+                </a>
+
+                {/* 2. View Payment History */}
                 <button
                   type="button"
                   onClick={() => {
@@ -880,11 +948,12 @@ export function SubscriptionModal({
                     onClose();
                     onNavigateToSettings?.();
                   }}
-                  className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#f5b400] px-5 text-sm font-bold text-[#121212] transition-colors hover:bg-[#ffc31f]"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#f5b400] px-5 text-sm font-bold text-[#121212] transition-colors hover:bg-[#ffc31f]"
                 >
                   <span>មើលប្រវត្តិទូទាត់</span>
                 </button>
 
+                {/* 3. Return Home */}
                 <button
                   type="button"
                   onClick={() => {

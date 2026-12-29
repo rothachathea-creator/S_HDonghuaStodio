@@ -10,6 +10,8 @@ export const handler = async (event) => {
   try {
     const payload = JSON.parse(event.body || "{}");
     const {
+      orderId,
+      orderReferenceId,
       userId,
       username,
       fullName,
@@ -29,6 +31,7 @@ export const handler = async (event) => {
     } = payload;
 
     const contactPhone = phoneNumber || phone;
+    const refId = orderId || orderReferenceId;
 
     const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
     const ADMIN_CHAT_ID =
@@ -80,6 +83,7 @@ export const handler = async (event) => {
     const messageText = [
       "🔔 *ការជូនដំណឹងបង់ប្រាក់ថ្មី (New Payment Request)*",
       "",
+      refId ? `🔖 *លេខកូដបញ្ជាទិញ (Order Ref):* \`${refId}\`` : null,
       `👤 *អ្នកទិញ (User):* ${userDisplay}`,
       `🆔 *User ID:* \`${userId || "N/A"}\``,
       contactPhone ? `📞 *លេខទូរស័ព្ទ (Phone):* \`${contactPhone}\`` : null,
