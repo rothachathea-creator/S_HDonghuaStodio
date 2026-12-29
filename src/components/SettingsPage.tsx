@@ -670,6 +670,42 @@ export function SettingsPage({
           </button>
         </div>
 
+        {/* Pending payment support notice banner */}
+        {payments.some(
+          (p) =>
+            p.status !== 'approved' &&
+            p.status !== 'active' &&
+            p.status !== 'completed' &&
+            p.status !== 'rejected' &&
+            p.status !== 'failed'
+        ) && (
+          <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-950/20 p-3.5 text-xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-400">
+                <Clock className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <span className="font-bold text-amber-300 block truncate">
+                  មានការទូទាត់កំពុងរង់ចាំត្រួតពិនិត្យ
+                </span>
+                <p className="text-[11px] text-[#c4c4c4] line-clamp-1">
+                  ផ្ញើរូបភាពវិក្កយបត្រ KHQR ទៅ Admin តាម Telegram ដើម្បីបើកសិទ្ធិរហ័ស
+                </p>
+              </div>
+            </div>
+            <a
+              href="https://t.me/rothachathea"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => triggerHaptic('light')}
+              className="flex items-center gap-1 rounded-xl bg-[#0088cc] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0099e6] shrink-0 transition-colors"
+            >
+              <Send className="h-3 w-3" />
+              <span>Telegram</span>
+            </a>
+          </div>
+        )}
+
         {/* Payments List */}
         {isLoadingPayments && payments.length === 0 ? (
           <div className="py-8 text-center text-xs text-[#8f8f8f]">
@@ -737,32 +773,52 @@ export function SettingsPage({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-3 pt-1 sm:pt-0 border-t sm:border-t-0 border-[#262626]">
+                  <div className="flex items-center justify-between sm:justify-end gap-2.5 pt-1 sm:pt-0 border-t sm:border-t-0 border-[#262626]">
                     <span className="text-sm font-extrabold text-[#f5b400]">
                       {formattedAmt}
                     </span>
 
-                    {/* Status Badge */}
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold border ${
-                        isApproved
-                          ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-400'
-                          : isRejected
-                            ? 'border-red-500/40 bg-red-950/40 text-red-400'
-                            : 'border-amber-500/40 bg-amber-950/40 text-amber-400 animate-pulse'
-                      }`}
-                    >
-                      {isApproved && <CheckCircle2 className="h-3 w-3" />}
-                      {isRejected && <XCircle className="h-3 w-3" />}
-                      {isPending && <Clock className="h-3 w-3" />}
-                      <span>
-                        {isApproved
-                          ? 'បានអនុម័ត (Approved)'
-                          : isRejected
-                            ? 'បានបដិសេធ (Rejected)'
-                            : 'កំពុងរង់ចាំ (Pending)'}
+                    <div className="flex items-center gap-2">
+                      {/* Status Badge */}
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold border ${
+                          isApproved
+                            ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-400'
+                            : isRejected
+                              ? 'border-red-500/40 bg-red-950/40 text-red-400'
+                              : 'border-amber-500/40 bg-amber-950/40 text-amber-400 animate-pulse'
+                        }`}
+                      >
+                        {isApproved && <CheckCircle2 className="h-3 w-3" />}
+                        {isRejected && <XCircle className="h-3 w-3" />}
+                        {isPending && <Clock className="h-3 w-3" />}
+                        <span>
+                          {isApproved
+                            ? 'បានអនុម័ត (Approved)'
+                            : isRejected
+                              ? 'បានបដិសេធ (Rejected)'
+                              : 'កំពុងរង់ចាំ (Pending)'}
+                        </span>
                       </span>
-                    </span>
+
+                      {/* Instant verification button via Telegram */}
+                      {isPending && (
+                        <a
+                          href={`https://t.me/rothachathea?text=${encodeURIComponent(
+                            `សួស្តី Admin! ខ្ញុំចង់ផ្ទៀងផ្ទាត់ការបង់ប្រាក់ KHQR៖\n• លេខបញ្ជាទិញ៖ #${String(p.id || '').slice(-8)}\n• គម្រោង៖ ${planLabel}\n• ចំនួនទឹកប្រាក់៖ ${formattedAmt}\nសូមជួយពិនិត្យ និងបើកសិទ្ធិជូនផង។ សូមអរគុណ!`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => triggerHaptic('light')}
+                          className="inline-flex items-center gap-1 rounded-full bg-[#0088cc]/20 border border-[#0088cc]/40 px-2.5 py-1 text-[11px] font-semibold text-[#29b6f6] transition-colors hover:bg-[#0088cc]/30"
+                          title="ផ្ញើវិក្កយបត្រទៅ Telegram Support"
+                        >
+                          <Send className="h-3 w-3" />
+                          <span className="hidden xs:inline">ផ្ញើវិក្កយបត្រ</span>
+                          <span className="xs:hidden">ឆាត</span>
+                        </a>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -879,14 +935,14 @@ export function SettingsPage({
               <HelpCircle className="h-4 w-4" />
             </div>
             <div>
-              <span className="text-sm font-semibold text-[#f5f5f5]">ជំនួយ</span>
+              <span className="text-sm font-semibold text-[#f5f5f5]">ជំនួយ (Support)</span>
               <p className="text-xs text-[#8f8f8f]">
-                ទំនាក់ទំនងក្រុមការងារតាម Telegram
+                ទំនាក់ទំនងក្រុមការងារ Telegram (@rothachathea)
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-1 text-xs text-[#8f8f8f]">
-            <span>Telegram</span>
+          <div className="flex items-center gap-1 text-xs text-[#29b6f6] font-medium">
+            <span>@rothachathea</span>
             <ExternalLink className="h-3.5 w-3.5" />
           </div>
         </a>
